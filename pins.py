@@ -52,6 +52,8 @@ class Pin:
         if isinstance(assignment, ExpanderPin):
             self.io = _board(assignment.address).get_pin(assignment.number)
             if output:
+                # Preload the output latch before enabling the driver.
+                self.io.value = bool(initial)
                 self.io.switch_to_output(value=bool(initial))
             else:
                 self.io.switch_to_input()
@@ -77,7 +79,11 @@ class Pin:
 
     def close(self):
         if isinstance(self.assignment, ExpanderPin):
-            self.io.switch_to_input()
+            if self.output:
+                # Keep driver inputs actively LOW instead of leaving them floating.
+                self.io.value = False
+            else:
+                self.io.switch_to_input()
         else:
             self.gpio.cleanup(self.assignment)
 

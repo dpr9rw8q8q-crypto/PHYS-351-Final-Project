@@ -1,0 +1,43 @@
+Pi used: Andrew/Timothy IP: 100.91.125.241
+
+Pi Screen: https://special-watercress-61d.notion.site/3-5inch-RPi-Display-2a9108be7df181468273ebd1d8175039
+
+
+BOBA SHOP — PI PIN CONNECTIONS
+GPIO numbers are BCM; numbers in parentheses are physical Pi header pins.
+
+TEST ONE COMPONENT AT A TIME. The current code reuses GPIO17, GPIO22,
+and GPIO27. Disconnect other test components before reusing those pins.
+
+HC-SR04 DISTANCE SENSOR
+VCC → Pi 5 V (2); GND → Pi GND (9); TRIG → GPIO17 (11).
+ECHO → 2 kΩ → divider junction → 3 kΩ → GND.
+Divider junction → GPIO2 (3) for main.py, or GPIO27 (13) for HCSR04.py
+standalone. Never connect the 5 V ECHO output directly to the Pi.
+
+RGB LED (COMMON CATHODE)
+Red → GPIO22 (15); green → GPIO17 (11); blue → GPIO27 (13).
+Use one series resistor per color. Common cathode → GND.
+
+NEMA 17 STEPPER + DRV8833 BREAKOUT
+AIN1 → GPIO4 (7); AIN2 → GPIO22 (15).
+BIN1 → GPIO17 (11); BIN2 → GPIO27 (13); nSLEEP → GPIO26 (37).
+AOUT1/AOUT2 → coil A (Lab 5: red/yellow).
+BOUT1/BOUT2 → coil B (Lab 5: gray/green). Verify colors on your motor.
+VM → external motor supply +; GND → shared ground.
+
+BRUSHED DC MOTOR + LAB 4 IRL640 STAGE
+GPIO12 (32) → gate resistor → MOSFET gate; gate pull-down → GND.
+Source → GND; drain → motor −; motor + → external motor supply +.
+1N4007 across motor: striped end → motor +; other end → motor −.
+Verify the IRL640 gate drive for 3.3 V GPIO before powering the motor.
+
+DC SOLENOID VALVE
+GPIO23 (16) → active-high, 3.3 V-compatible driver input.
+Valve + → rated external DC supply +; valve − → low-side driver output.
+Use a flyback diode across the coil if the driver lacks built-in protection:
+striped end → valve +; other end → valve −. Never connect the coil to GPIO.
+
+POWER
+Use external power for motors and the valve. Tie supply negatives and driver
+grounds to Pi GND. LIS3DH and MCP3008 are not configured in final/ yet.

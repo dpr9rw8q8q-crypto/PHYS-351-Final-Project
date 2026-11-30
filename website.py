@@ -9,50 +9,82 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 import xml.etree.ElementTree as ET
 
 # Modifed with ChatGPT to add direct Pi SSH server running.
 # Added support so tests can be done on a local computer when not on Pi.
+# Command for I2C check: i2cdetect -y 1
+
 
 HOST = "localhost"
 PORT = 8000
 ROOT = Path(__file__).resolve().parent
 APP_ID = "tea-maker-kiosk"
 OUTPUT = "SPI-1"
-RESULTS = ROOT / "web-interface" / "results.txt"
+RESULTS = ROOT / "JScratch" / "results.txt"
 
 
-def approve_results_access():
-    """Remember this user's approval for the specific results file."""
-    config_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-    approval = config_home / APP_ID / "results-access.txt"
-    results_path = str(RESULTS.resolve())
-    try:
-        approved = approval.read_text(encoding="utf-8").strip() == results_path
-    except (FileNotFoundError, UnicodeDecodeError):
-        approved = False
-    if not approved:
-        try:
-            answer = input(f"Allow saving orders to {RESULTS} on future runs? [y/N] ").strip().lower()
-        except EOFError as error:
-            raise RuntimeError("Run website.py in a terminal to approve saving orders.") from error
-        if answer not in {"y", "yes"}:
-            raise RuntimeError("Saving orders was declined.")
-    # Check write access and create a missing file without changing existing orders.
-    with RESULTS.open("ab"):
-        pass
-    if not approved:
-        approval.parent.mkdir(parents=True, exist_ok=True)
-        temporary = approval.with_suffix(".tmp")
-        temporary.write_text(results_path + "\n", encoding="utf-8")
-        temporary.replace(approval)
+# Shared by the main hardware loop and HTTP threads; no GPIO runs in a request.
+PROGRESS_LOCK = threading.Lock()
+PROGRESS = {"section":"idle", "stage":"idle", "message":"Waiting for a customer", "customer_id":0, "percent":0,
+            "busy":False, "duration":0, "end_percent":0, "started":0}
+
+
+def update_progress(stage, message, percent=0, *, busy=True, duration=0, end_percent=None, customer=False, section=None):
+    with PROGRESS_LOCK:
+        if customer:
+            PROGRESS["customer_id"] += 1
+        if section is None:
+            section = {"idle":"idle", "ready":"ordering", "complete":"complete"}.get(stage, "progress")
+        PROGRESS.update(section=section, stage=stage, message=message, percent=percent, busy=busy,
+                        duration=duration, end_percent=percent if end_percent is None else end_percent,
+                        started=time.monotonic())
+
+
+def get_progress():
+    with PROGRESS_LOCK:
+        state = PROGRESS.copy()
+    if state["duration"] > 0:
+        fraction = min(1, max(0, (time.monotonic() - state["started"]) / state["duration"]))
+        state["percent"] += (state["end_percent"] - state["percent"]) * fraction
+    return {key:state[key] for key in ("section", "stage", "message", "percent", "busy", "customer_id")}
 
 
 class OrderRequestHandler(SimpleHTTPRequestHandler):
     results_lock = threading.Lock()
 
+    def do_GET(self):
+        if self.path == "/api/progress":
+            body = json.dumps(get_progress()).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        else:
+            super().do_GET()
+
     def do_POST(self):
-        if self.path != "/api/orders":
+        if self.path == "/api/begin":
+            expected_origin = f"http://{HOST}:{self.server.server_port}"
+            if self.headers.get("Origin") != expected_origin:
+                self.send_error(403)
+                return
+            if get_progress()["section"] != "intro":
+                self.send_error(409, "Wait for customer detection")
+                return
+            callback = getattr(self.server, "begin_callback", None)
+            if callback is not None:
+                callback()
+            else:
+                update_progress("ready", "Choose your drink", busy=False, section="ordering")
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if self.path != "/api/order":
             self.send_error(404)
             return
         expected_origin = f"http://{HOST}:{self.server.server_port}"
@@ -67,36 +99,50 @@ class OrderRequestHandler(SimpleHTTPRequestHandler):
             if self.headers.get_content_type() != "application/json":
                 raise ValueError("Send orders as JSON.")
             order = json.loads(self.rfile.read(length))
-            if not isinstance(order, dict) or set(order) != {"tea", "sugar_percent", "ice", "boba"}:
+            if not isinstance(order, dict) or set(order) != {"beverage", "sugar", "size"}:
                 raise ValueError("Invalid order fields.")
-            if (order["tea"] not in ("classic_milk_tea", "matcha_milk_tea", "taro_milk_tea")
-                    or type(order["sugar_percent"]) is not int
-                    or order["sugar_percent"] not in (0, 50, 100)
-                    or order["ice"] not in ("none", "light", "regular")
-                    or type(order["boba"]) is not bool):
+            if (order["beverage"] not in ("water", "syrup1", "syrup2")
+                    or type(order["sugar"]) is not int
+                    or order["sugar"] not in (0, 25, 50, 75, 100)
+                    or order["size"] not in ("small", "medium", "large")):
                 raise ValueError("Invalid order selections.")
         except (ValueError, UnicodeDecodeError) as error:
             self.send_error(400, str(error))
             return
         try:
-            # Serialize requests so simultaneous orders remain separate JSON lines.
-            with self.results_lock, RESULTS.open("a+b") as results:
-                results.seek(0, os.SEEK_END)
-                needs_newline = False
-                if results.tell():
-                    results.seek(-1, os.SEEK_END)
-                    needs_newline = results.read(1) != b"\n"
-                line = ("\n" if needs_newline else "") + json.dumps(order) + "\n"
-                results.write(line.encode("utf-8"))
-                results.flush()
-                os.fsync(results.fileno())
+            # Serialize submissions and replace the single current order.
+            with self.results_lock:
+                state = get_progress()
+                if state["busy"] or state["section"] != "ordering":
+                    self.send_error(409, "Waiting for customer detection or finishing a drink")
+                    return
+                update_progress("queued", "Order received. Getting ready…", 0)
+                self.save_order(order)
         except OSError as error:
+            update_progress("error", "Could not save your order. Please retry.", busy=False)
             print(f"Could not save order to {RESULTS}: {error}", file=sys.stderr)
             self.send_error(500, "Could not write results.txt. Check the Pi terminal.")
             return
+        if getattr(self.server, "order_callback", None) is not None:
+            self.server.order_callback(order)
+        else:
+            update_progress("complete", "Order saved. Start main.py to run the machine.", 100, busy=False)
         self.send_response(204)
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def save_order(self, order):
+        # Replace atomically so main.py never reads an incomplete order.
+        temporary = RESULTS.with_suffix(".txt.tmp")
+        try:
+            with temporary.open("w", encoding="utf-8") as results:
+                json.dump(order, results)
+                results.write("\n")
+                results.flush()
+                os.fsync(results.fileno())
+            temporary.replace(RESULTS)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def desktop_environment():
@@ -182,19 +228,25 @@ def find_browser():
     raise RuntimeError("Install Chromium or Google Chrome to open the tea maker.")
 
 
-def website_start():
-    if not (ROOT / "web-interface" / "index.html").is_file():
-        raise RuntimeError("Keep website.py next to the web-interface folder.")
+def website_start(on_order=None, stop_event=None, on_begin=None):
+    if not (ROOT / "JScratch" / "canvas.html").is_file():
+        raise RuntimeError("Keep website.py next to the JScratch folder.")
     browser = find_browser()
     on_mac = sys.platform == "darwin"
     env = os.environ.copy() if on_mac else desktop_environment()
     handler = partial(OrderRequestHandler, directory=str(ROOT))
     with ThreadingHTTPServer((HOST, PORT), handler) as server:
-        approve_results_access()
+        server.order_callback = on_order
+        server.begin_callback = on_begin
+        server.timeout = 0.2
+        RESULTS.touch(exist_ok=True)
         if not on_mac:
             configure_touchscreen_window()
         profile = Path.home() / ".config" / APP_ID
-        url = f"http://{HOST}:{PORT}/web-interface/index.html"
+        page = "/JScratch/canvas.html"
+        if not (ROOT / page.lstrip("/")).is_file():
+            raise RuntimeError(f"Missing menu page: {page}")
+        url = f"http://{HOST}:{PORT}{page}"
         command = [
             browser,
             f"--class={APP_ID}",
@@ -202,19 +254,23 @@ def website_start():
             "--no-first-run",
             "--no-default-browser-check",
             "--disable-session-crashed-bubble",
-            "--kiosk",
             url,
         ]
         if not on_mac:
             command.insert(1, "--ozone-platform=wayland")
+            command.insert(-1, "--kiosk")
         log_path = Path.home() / ".cache" / "tea-maker-browser.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)
         with log_path.open("a") as log:
             process = subprocess.Popen(command, env=env, stdout=log, stderr=log)
-        screen = "the Mac display" if on_mac else OUTPUT
-        print(f"Serving {url}\nOpening fullscreen on {screen}. Browser log: {log_path}")
+        display = "JScratch canvas on Mac" if on_mac else f"fullscreen on {OUTPUT}"
+        print(f"Serving {url}\nOpening {display}. Browser log: {log_path}")
         try:
-            server.serve_forever()
+            if stop_event is None:
+                server.serve_forever()
+            else:
+                while not stop_event.is_set():
+                    server.handle_request()
         except KeyboardInterrupt:
             print("\nServer stopped.")
         finally:
@@ -227,11 +283,6 @@ def website_start():
                     process.wait()
 
 
-
-
-
-
-# Test
 
 def main():
     try:

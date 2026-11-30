@@ -16,7 +16,7 @@ class DCMotor:
         if self.digital is not None:
             return
         GPIO = pi_gpio()
-        GPIO.setup(pin, GPIO.OUT)
+        GPIO.setup(pin, GPIO.OUT, initial=GPIO.LOW)
         self.pwm = GPIO.PWM(pin, freq)
         self.pwm.start(0)
 
@@ -57,12 +57,22 @@ class DCMotor:
             self.pwm.ChangeDutyCycle(0)
 
     def close(self):
-        self.stop()
-        if self.digital is not None:
-            self.digital.close()
-        else:
-            self.pwm.stop()
-            pi_gpio().cleanup(self.pin)
+        # Always attempt to disable PWM, even if setting its duty to zero fails.
+        try:
+            self.stop()
+        finally:
+            if self.digital is not None:
+                self.digital.close()  # Expander outputs remain LOW.
+            else:
+                try:
+                    self.pwm.stop()
+                finally:
+                    GPIO = pi_gpio()
+                    try:
+                        GPIO.output(self.pin, GPIO.LOW)
+                    finally:
+                        GPIO.cleanup(self.pin)
+
 
 
 

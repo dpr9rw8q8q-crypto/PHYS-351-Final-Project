@@ -47,15 +47,22 @@ class SolenoidValve:
             self.pwm.ChangeDutyCycle(0)
 
     def close(self):
+        # Always attempt to disable PWM, even if setting its duty to zero fails.
         try:
             self.stop()
-            if self.digital is None:
-                self.pwm.stop()
         finally:
             if self.digital is not None:
-                self.digital.close()
+                self.digital.close()  # Expander outputs remain LOW.
             else:
-                pi_gpio().cleanup(self.pin)
+                try:
+                    self.pwm.stop()
+                finally:
+                    GPIO = pi_gpio()
+                    try:
+                        GPIO.output(self.pin, GPIO.LOW)
+                    finally:
+                        GPIO.cleanup(self.pin)
+
 
 
 

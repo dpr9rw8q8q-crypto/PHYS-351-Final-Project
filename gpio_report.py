@@ -8,6 +8,7 @@ import subprocess
 
 # Written using ChatGPT, a useful tool to list all GPIO pins and I2C devices on a Raspberry Pi.
 # It is read-only and does not change any pin states. It can be run on a local computer to check for I2C devices, but the GPIO report will only work on a Pi.
+# This is more of a test code than anything, not reliable for production use. It is useful for debugging and checking the state of GPIO pins and I2C devices on a Raspberry Pi.
 
 # Physical positions on the standard Raspberry Pi 40-pin header.
 HEADER = [

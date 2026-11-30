@@ -1,0 +1,11 @@
+{
+  "welcome": "Welcome!",
+  "subtitle": "A Merry Drink on Your Way!",
+  "rideSeconds": 4.5,
+  "assets": {
+    "hill": "images/intro/hill.svg",
+    "sled": "images/intro/sled.svg"
+  },
+  "company": "Presented by: Team Bob-omb",
+  "beginLabel": "Begin Order"
+}
