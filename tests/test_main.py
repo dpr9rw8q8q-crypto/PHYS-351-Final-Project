@@ -26,7 +26,7 @@ class OneOrder(Queue):
 
 
 class MainTests(unittest.TestCase):
-    def run_sequence(self, demo, fail=False, selected_order=None):
+    def run_sequence(self, demo, fail=False, selected_order=None, sensor_error=None, setup_error=None, missing_echo=False):
         stages, events, devices = [], [], []
         begin_callbacks = []
         order = selected_order or {'beverage':'syrup2','sugar':50,'size':'large'}
@@ -43,7 +43,8 @@ class MainTests(unittest.TestCase):
         class Device:
             def __init__(self):
                 self.index = len(devices); devices.append(self)
-            def setup_pins(self, **kwargs): pass
+            def setup_pins(self, **kwargs):
+                if setup_error: raise setup_error
             def run(self, **kwargs):
                 events.append(('valve',self.index,kwargs['duration']))
                 if fail: raise OSError('Valve fault')
@@ -52,8 +53,10 @@ class MainTests(unittest.TestCase):
             def stop(self): events.append(('dc','stop'))
             def close(self): events.append(('close',self.index))
         class Sensor:
-            def setup_pins(self, **kwargs): pass
+            def setup_pins(self, **kwargs):
+                if sensor_error: raise sensor_error
             def read_distance(self):
+                if missing_echo: return None
                 self.count = getattr(self, "count", 0) + 1
                 return 0.8 if self.count == 1 else 0.1
             def close(self): pass
@@ -65,11 +68,32 @@ class MainTests(unittest.TestCase):
              patch.object(app,'website_start',side_effect=start_site), \
              patch.object(app,'update_progress',side_effect=report), \
              patch('sys.platform','linux'), patch('sys.argv',['main.py','--demo'] if demo else ['main.py']), \
+             patch('time.monotonic', side_effect=range(0,1000,11)), \
              patch('time.sleep') as sleep:
             with self.assertRaises(KeyboardInterrupt): app.main()
         saved_order.read_text.assert_called_once_with(encoding="utf-8")
         self.assertEqual(len(begin_callbacks), 1, "Website must start only once")
         return stages,events,sleep
+
+    def test_missing_gpio_still_completes_demo_order(self):
+        stages, events, _ = self.run_sequence(False, sensor_error=ModuleNotFoundError("RPi.GPIO"))
+        self.assertIn("complete", stages)
+        self.assertFalse(events, "No actuators should be initialized in demo mode")
+
+    def test_sensor_runtime_error_still_completes_demo_order(self):
+        stages, events, _ = self.run_sequence(False, sensor_error=RuntimeError("Cannot determine SOC peripheral base address"))
+        self.assertIn("complete", stages)
+        self.assertFalse(events)
+
+    def test_disconnected_sensor_falls_back_after_timeout(self):
+        stages, events, _ = self.run_sequence(False, missing_echo=True)
+        self.assertIn("complete", stages)
+        self.assertFalse(events)
+
+    def test_missing_i2c_closes_partial_setup_then_simulates(self):
+        stages, events, _ = self.run_sequence(False, setup_error=OSError("I2C board unavailable"))
+        self.assertIn("complete", stages)
+        self.assertEqual(events, [("close", 0)])
 
     def test_main_has_no_helpers(self):
         tree = ast.parse((ROOT/'main.py').read_text())

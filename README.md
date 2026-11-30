@@ -20,7 +20,7 @@ To explicitly use demo mode, including on the Pi:
 python3 main.py --demo
 ```
 
-On the Pi, running without `--demo` uses the real sensor, valves, and motors. The Pi needs its hardware libraries installed, I2C enabled, and the desktop available for Chromium. The pin assignments and dispensing times in the code are placeholders until checked against the actual machine.
+On the Pi, running without `--demo` first tries the real sensor, valves, and motors. If GPIO or I2C setup fails, it keeps the website running and switches to demo mode. A sensor returning no valid echoes for 10 seconds also triggers demo mode; valid readings of a distant customer continue normal waiting. Demo progress is labeled **DEMO**, and completion confirms that no drink was dispensed. Restart the program after fixing hardware to try GPIO again. The Pi needs its hardware libraries installed, I2C enabled, and the desktop available for Chromium. The pin assignments and dispensing times in the code are placeholders until checked against the actual machine.
 
 The website opens this same page on Mac and Pi:
 
@@ -390,3 +390,12 @@ These checks use simulated components. They check the program logic and shutdown
 ## Code assistance
 
 The code includes comments crediting OpenAI ChatGPT (Codex) assistance. Review the implementation and follow your course's requirements for tool use and attribution.
+
+
+### Pi desktop shortcuts and startup errors
+
+Keep `pi_launcher.py` in the repository and copy `Run Tea Maker.desktop` to the Pi desktop. This shortcut starts `main.py` without a terminal window. The launcher prefers a working Python installation with `RPi.GPIO`; if none has GPIO, the website can still operate as a demo. Both Wayland and X11 desktop sessions are supported. Chromium and a logged-in graphical desktop are still required.
+
+If the shortcut displays a startup error, the traceback is saved in `~/.cache/bob-omb-tea/main.log`. Browser output is saved separately in `~/.cache/tea-maker-browser.log`. These logs identify errors unrelated to GPIO, such as a port already being used or a missing browser.
+
+A hardware fault after dispensing starts stops that order and shows an error. It does not replay the partially dispensed order as a successful demo.

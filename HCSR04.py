@@ -66,9 +66,15 @@ class HCSR04:
         return meters
 
     def close(self):
-        self.trig.write(False)
-        self.trig.close()
-        self.echo.close()
+        try:
+            if hasattr(self, "trig"):
+                try:
+                    self.trig.write(False)
+                finally:
+                    self.trig.close()
+        finally:
+            if hasattr(self, "echo"):
+                self.echo.close()
 
 
 

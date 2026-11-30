@@ -30,11 +30,14 @@ class StepperMotor:
 
     def __init__(self):
         # Pins are configured separately before using the component.
-        pass
+        self.pins = []
+        self.sleep_pin = None
 
     def setup_pins(self, pins=STEPPER_PINS, sleep_pin=STEPPER_SLEEP_PIN):
         self.sleep_pin = Pin(sleep_pin, output=True)
-        self.pins = tuple(Pin(pin, output=True) for pin in pins)
+        self.pins = []
+        for pin in pins:
+            self.pins.append(Pin(pin, output=True))
         self._phase = None
 
     def move(self, steps=600, step_delay=0.01, direction="cw"):
@@ -57,14 +60,16 @@ class StepperMotor:
             self.stop()
 
     def stop(self):
-        self.sleep_pin.write(False)
+        if self.sleep_pin is not None:
+            self.sleep_pin.write(False)
         for pin in self.pins:
             pin.write(False)
 
     def close(self):
         self.stop()
         for pin in (*self.pins, self.sleep_pin):
-            pin.close()
+            if pin is not None:
+                pin.close()
 
 
 

@@ -28,11 +28,13 @@ RESULTS = ROOT / "JScratch" / "results.txt"
 # Shared by the main hardware loop and HTTP threads; no GPIO runs in a request.
 PROGRESS_LOCK = threading.Lock()
 PROGRESS = {"section":"idle", "stage":"idle", "message":"Waiting for a customer", "customer_id":0, "percent":0,
-            "busy":False, "duration":0, "end_percent":0, "started":0}
+            "demo":False, "busy":False, "duration":0, "end_percent":0, "started":0}
 
 
-def update_progress(stage, message, percent=0, *, busy=True, duration=0, end_percent=None, customer=False, section=None):
+def update_progress(stage, message, percent=0, *, busy=True, duration=0, end_percent=None, customer=False, section=None, demo=None):
     with PROGRESS_LOCK:
+        if demo is not None:
+            PROGRESS["demo"] = demo
         if customer:
             PROGRESS["customer_id"] += 1
         if section is None:
@@ -48,6 +50,8 @@ def get_progress():
     if state["duration"] > 0:
         fraction = min(1, max(0, (time.monotonic() - state["started"]) / state["duration"]))
         state["percent"] += (state["end_percent"] - state["percent"]) * fraction
+    if state["demo"]:
+        state["message"] = "DEMO · " + state["message"]
     return {key:state[key] for key in ("section", "stage", "message", "percent", "busy", "customer_id")}
 
 
@@ -153,6 +157,10 @@ def desktop_environment():
         path for path in runtime.glob("wayland-*")
         if stat.S_ISSOCK(path.stat().st_mode)
     )
+    if not sockets and env.get("DISPLAY"):
+        env["XDG_SESSION_TYPE"] = "x11"
+        env.pop("WAYLAND_DISPLAY", None)
+        return env
     if not sockets:
         raise RuntimeError("Log into the Pi desktop first, then run website.py as pi.")
     selected = None
@@ -240,8 +248,11 @@ def website_start(on_order=None, stop_event=None, on_begin=None):
         server.begin_callback = on_begin
         server.timeout = 0.2
         RESULTS.touch(exist_ok=True)
-        if not on_mac:
-            configure_touchscreen_window()
+        if not on_mac and env.get("XDG_SESSION_TYPE") == "wayland":
+            try:
+                configure_touchscreen_window()
+            except (OSError, RuntimeError, ET.ParseError, subprocess.SubprocessError) as error:
+                print("Optional touchscreen window rule skipped:", error, flush=True)
         profile = Path.home() / ".config" / APP_ID
         page = "/JScratch/canvas.html"
         if not (ROOT / page.lstrip("/")).is_file():
@@ -257,7 +268,7 @@ def website_start(on_order=None, stop_event=None, on_begin=None):
             url,
         ]
         if not on_mac:
-            command.insert(1, "--ozone-platform=wayland")
+            command.insert(1, "--ozone-platform=" + ("wayland" if env.get("XDG_SESSION_TYPE") == "wayland" else "x11"))
             command.insert(-1, "--kiosk")
         log_path = Path.home() / ".cache" / "tea-maker-browser.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)

@@ -30,6 +30,7 @@ def show_error(message):
 
 
 def choose_python(project):
+    working = []
     # A virtual environment copied from a Mac will not work on the Pi; skip it.
     for name in (".venv/bin/python3", ".venv/bin/python", "venv/bin/python3", "venv/bin/python"):
         candidate = project / name
@@ -38,10 +39,20 @@ def choose_python(project):
                 check = subprocess.run([str(candidate), "-c", "import sys"],
                                        capture_output=True, timeout=5)
                 if check.returncode == 0:
-                    return str(candidate)
+                    working.append(str(candidate))
             except (OSError, subprocess.TimeoutExpired):
                 pass
-    return sys.executable
+    working.append(sys.executable)
+    if sys.platform.startswith("linux"):
+        for candidate in dict.fromkeys(working):
+            try:
+                check = subprocess.run([candidate, "-c", "import RPi.GPIO"],
+                                       capture_output=True, timeout=5)
+                if check.returncode == 0:
+                    return candidate
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+    return working[0]
 
 
 def main():

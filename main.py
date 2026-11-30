@@ -17,7 +17,7 @@ from pins import expander
 def main():
 
     # 1. Settings. Replace placeholder pins and calibrate the valve-open times.
-    # Demo mode enables when not on Pi
+    # Prefer real GPIO on the Pi; fall back to simulation if hardware is unavailable.
     demo = "--demo" in sys.argv or sys.platform == "darwin"
 
     # GPIO Pins
@@ -39,7 +39,11 @@ def main():
     STIR_SECONDS = 3.0
     STIR_STEPS = 200
     COMPLETE_SECONDS = 6  # How long to show "Order complete".
+    SENSOR_TIMEOUT_SECONDS = 10  # Missing echoes for this long switches to demo.
     IDLE_SECONDS = 3      # Minimum snowy idle time before detecting the next customer, to prevent accidental triggers.
+
+    DC_FREQ = 100
+    DE_DC = 50
 
 
     # 2. Keep the website running while this main thread operates the machine.
@@ -50,7 +54,7 @@ def main():
     # WEBSITE SECTION SWITCHER: idle -> intro -> ordering -> progress -> complete.
     # update_progress sends this variable to the canvas as "Website section".
     website_section = "idle"
-    update_progress("idle", "Waiting for a customer…", busy=False, section=website_section)
+    update_progress("idle", "Waiting for a customer…", busy=False, section=website_section, demo=demo)
     website_thread = threading.Thread(
         target=website_start,
         kwargs={"on_order": submitted_orders.put, "on_begin": begin_order_pressed.set, "stop_event": website_stop_event},
@@ -72,13 +76,18 @@ def main():
                 print("Demo: customer detected.")
             else:
                 distance_sensor = HCSR04()
-                distance_sensor.setup_pins(trig=SENSOR_TRIG_PIN, echo=SENSOR_ECHO_PIN)
                 waiting_for_departure = not first_customer
                 try:
+                    distance_sensor.setup_pins(trig=SENSOR_TRIG_PIN, echo=SENSOR_ECHO_PIN)
+                    last_valid_echo = time.monotonic()
                     while True:
                         if not website_thread.is_alive():
                             raise RuntimeError("Website stopped. Check the terminal.")
                         distance_m = distance_sensor.read_distance()
+                        if distance_m is not None:
+                            last_valid_echo = time.monotonic()
+                        elif time.monotonic() - last_valid_echo >= SENSOR_TIMEOUT_SECONDS:
+                            raise OSError("Customer sensor returned no valid echoes for 10 seconds")
                         # After serving, require the previous customer to move away.
                         if waiting_for_departure:
                             if distance_m is not None and distance_m > 0.65:
@@ -90,8 +99,18 @@ def main():
                             print("Customer detected within range!")
                             break
                         time.sleep(0.1)
+                except (ImportError, OSError, RuntimeError) as error:
+                    if not website_thread.is_alive():
+                        raise
+                    demo = True
+                    print("Hardware unavailable; continuing in DEMO mode:", error, flush=True)
+                    update_progress("idle", "Demo: hardware unavailable", busy=False,
+                                    section="idle", demo=True)
                 finally:
-                    distance_sensor.close()
+                    try:
+                        distance_sensor.close()
+                    except Exception as error:
+                        print("Sensor cleanup:", error)
 
             first_customer = False
             # SCREEN 2: customer is in range; play the intro and show Begin Order.
@@ -165,20 +184,36 @@ def main():
 
                 # 6. Set up each valve and each stirring motor separately.
                 if not demo:
-                    valve_water = SolenoidValve()
-                    valve_water.setup_pins(pin=expander(VALVE_WATER_CHANNEL))
-                    valve_syrup1 = SolenoidValve()
-                    valve_syrup1.setup_pins(pin=expander(VALVE_SYRUP1_CHANNEL))
-                    valve_syrup2 = SolenoidValve()
-                    valve_syrup2.setup_pins(pin=expander(VALVE_SYRUP2_CHANNEL))
-                    valve_sugar = SolenoidValve()
-                    valve_sugar.setup_pins(pin=expander(VALVE_SUGAR_CHANNEL))
+                    try:
+                        valve_water = SolenoidValve()
+                        valve_water.setup_pins(pin=expander(VALVE_WATER_CHANNEL))
+                        valve_syrup1 = SolenoidValve()
+                        valve_syrup1.setup_pins(pin=expander(VALVE_SYRUP1_CHANNEL))
+                        valve_syrup2 = SolenoidValve()
+                        valve_syrup2.setup_pins(pin=expander(VALVE_SYRUP2_CHANNEL))
+                        valve_sugar = SolenoidValve()
+                        valve_sugar.setup_pins(pin=expander(VALVE_SUGAR_CHANNEL))
+    
+                        motor_dc_stirrer = DCMotor()
+                        motor_dc_stirrer.setup_pins(pin=DC_MOTOR_PIN)
+    
+                        motor_stepper_stirrer = StepperMotor()
+                        motor_stepper_stirrer.setup_pins(pins=STEPPER_PINS, sleep_pin=STEPPER_SLEEP_PIN)
+                    except (ImportError, OSError, RuntimeError) as error:
+                        # Nothing has dispensed yet. Close partial setup before simulating.
+                        for component in (motor_stepper_stirrer, motor_dc_stirrer,
+                                          valve_sugar, valve_syrup2, valve_syrup1, valve_water):
+                            if component is not None:
+                                try:
+                                    component.close()
+                                except Exception as cleanup_error:
+                                    print("Hardware cleanup:", cleanup_error)
+                        valve_water = valve_syrup1 = valve_syrup2 = valve_sugar = None
+                        motor_dc_stirrer = motor_stepper_stirrer = None
+                        demo = True
+                        print("Hardware setup failed; continuing in DEMO mode:", error, flush=True)
+                        update_progress("queued", "Simulating your drink…", section=website_section, demo=True)
 
-                    motor_dc_stirrer = DCMotor()
-                    motor_dc_stirrer.setup_pins(pin=DC_MOTOR_PIN)
-
-                    motor_stepper_stirrer = StepperMotor()
-                    motor_stepper_stirrer.setup_pins(pins=STEPPER_PINS, sleep_pin=STEPPER_SLEEP_PIN)
 
 
                 # Dispensing code.
@@ -255,7 +290,7 @@ def main():
                 if demo:
                     time.sleep(STIR_SECONDS)
                 else:
-                    motor_dc_stirrer.start(freq=100, dc=50)
+                    motor_dc_stirrer.start(freq=DC_FREQ, dc=DC_DC)
                     try:
                         motor_stepper_stirrer.move(steps=STIR_STEPS, step_delay=STIR_SECONDS / STIR_STEPS)
                     finally:
@@ -284,7 +319,7 @@ def main():
             # 10. Show completion and return to waiting for the next customer.
             # SCREEN 5: completion, then the loop returns to snowy idle.
             website_section = "complete"
-            update_progress("complete", "Order complete. Enjoy your drink!", 100,
+            update_progress("complete", ("Demo complete. No drink was dispensed." if demo else "Order complete. Enjoy your drink!"), 100,
                             busy=False, section=website_section)
             print("Drink ready!")
             time.sleep(COMPLETE_SECONDS)
