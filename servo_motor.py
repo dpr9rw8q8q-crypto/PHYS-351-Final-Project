@@ -72,7 +72,7 @@ class SolenoidValve:
 
 def main():
     valve = SolenoidValve()
-    valve.setup_pins()
+    valve.setup_pins(pin=0)
     try:
         print("Opening the solenoid valve for 1 second.")
         valve.run(duty_cycle=100, duration=1)
