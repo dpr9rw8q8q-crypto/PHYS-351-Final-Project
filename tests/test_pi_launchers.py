@@ -1,0 +1,81 @@
+# Code written with assistance from OpenAI ChatGPT (Codex).
+import configparser
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('pi_launcher', ROOT/'pi_launcher.py')
+launcher = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(launcher)
+
+
+def desktop_command(path):
+    config = configparser.ConfigParser(interpolation=None)
+    config.read(path)
+    raw = config['Desktop Entry']['Exec']
+    escapes = {'s':' ', 'n':'\n', 't':'\t', 'r':'\r', '\\':'\\'}
+    expanded = re.sub(r'\\([sntr\\])', lambda match:escapes[match[1]], raw)
+    return config, shlex.split(expanded)
+
+
+def fake_project(folder):
+    folder.mkdir(parents=True)
+    (folder/'JScratch').mkdir()
+    (folder/'JScratch/canvas.html').write_text('test')
+    (folder/'main.py').write_text('')
+    (folder/'website.py').write_text('')
+    (folder/'pi_launcher.py').write_text('import sys,json;print(json.dumps(sys.argv))')
+
+
+class LauncherTests(unittest.TestCase):
+    def test_shortcuts_find_project_and_choose_correct_script(self):
+        for desktop, target in [('Run Tea Maker.desktop','main.py'),('Run Website Only.desktop','website.py')]:
+            config, command = desktop_command(ROOT/desktop)
+            self.assertEqual(config['Desktop Entry']['Terminal'],'false')
+            self.assertEqual(command[-1],target)
+            compile(command[2],'<desktop launcher>','exec')
+            for location in ['PHYS-351-Final-Project','Documents/PHYS-351-Final-Project/final','Documents/odd project/final']:
+                with tempfile.TemporaryDirectory() as tmp:
+                    project = Path(tmp)/location
+                    fake_project(project)
+                    result = subprocess.run([sys.executable]+command[1:],env={**os.environ,'HOME':tmp},capture_output=True,text=True,timeout=10)
+                    self.assertEqual(result.returncode,0,result.stderr)
+                    self.assertEqual(json.loads(result.stdout),[str(project/'pi_launcher.py'),target])
+
+    def test_broken_virtual_environment_is_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project=Path(tmp)
+            candidate=project/'.venv/bin/python3'
+            candidate.parent.mkdir(parents=True)
+            candidate.write_text('#!/bin/sh\nexit 1\n')
+            candidate.chmod(0o755)
+            self.assertEqual(launcher.choose_python(project),sys.executable)
+
+    def test_helper_launches_with_project_directory_and_log_without_terminal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home=Path(tmp)
+            project=home/'project'
+            fake_project(project)
+            process=Mock()
+            process.wait.return_value=0
+            with patch.object(launcher,'__file__',str(project/'pi_launcher.py')), \
+                 patch.object(launcher.Path,'home',return_value=home), \
+                 patch.object(launcher.sys,'argv',['pi_launcher.py','main.py']), \
+                 patch.object(launcher.subprocess,'Popen',return_value=process) as popen:
+                self.assertEqual(launcher.main(),0)
+            self.assertEqual(popen.call_args.args[0][-1],str(project.resolve()/'main.py'))
+            self.assertEqual(popen.call_args.kwargs['cwd'],str(project.resolve()))
+            self.assertTrue(popen.call_args.kwargs['start_new_session'])
+            self.assertTrue((home/'.cache/bob-omb-tea/main.log').is_file())
+
+
+if __name__ == '__main__':unittest.main()
