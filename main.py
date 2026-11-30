@@ -230,7 +230,7 @@ def main():
                     if demo:
                         time.sleep(water_duration)
                     else:
-                        valve_water.run(duty_cycle=100, duration=water_duration)
+                        valve_water.run(duration=water_duration)
                     elapsed_duration += water_duration
 
                 # 7b. Dispense syrup 1. Skip it when its duration is zero.
@@ -246,7 +246,7 @@ def main():
                     if demo:
                         time.sleep(syrup1_duration)
                     else:
-                        valve_syrup1.run(duty_cycle=100, duration=syrup1_duration)
+                        valve_syrup1.run(duration=syrup1_duration)
                     elapsed_duration += syrup1_duration
 
                 # 7c. Dispense syrup 2. Skip it when its duration is zero.
@@ -262,7 +262,7 @@ def main():
                     if demo:
                         time.sleep(syrup2_duration)
                     else:
-                        valve_syrup2.run(duty_cycle=100, duration=syrup2_duration)
+                        valve_syrup2.run(duration=syrup2_duration)
                     elapsed_duration += syrup2_duration
 
                 # 7d. Dispense sugar. Skip it when its duration is zero.
@@ -278,7 +278,7 @@ def main():
                     if demo:
                         time.sleep(sugar_duration)
                     else:
-                        valve_sugar.run(duty_cycle=100, duration=sugar_duration)
+                        valve_sugar.run(duration=sugar_duration)
                     elapsed_duration += sugar_duration
 
 

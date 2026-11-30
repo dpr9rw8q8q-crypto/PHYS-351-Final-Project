@@ -12,7 +12,7 @@ from DC_motor import DCMotor
 
 class ShutdownTests(TestCase):
     def test_pwm_is_stopped_and_gpio_low_on_normal_close(self):
-        for kind in (SolenoidValve, DCMotor):
+        for kind in (DCMotor,):
             device = kind()
             device.pin = 23
             device.digital = None
@@ -26,7 +26,7 @@ class ShutdownTests(TestCase):
             gpio.cleanup.assert_called_once_with(23)
 
     def test_pwm_stop_still_happens_when_zero_duty_fails(self):
-        for kind in (SolenoidValve, DCMotor):
+        for kind in (DCMotor,):
             device = kind()
             device.pin = 23
             device.digital = None
@@ -38,6 +38,36 @@ class ShutdownTests(TestCase):
             device.pwm.stop.assert_called_once_with()
             gpio.output.assert_called_once_with(23,0)
             gpio.cleanup.assert_called_once_with(23)
+
+    def test_valve_native_gpio_uses_high_low_without_pwm(self):
+        gpio = Mock(LOW=0, OUT=1)
+        with patch.object(pins, 'pi_gpio', return_value=gpio), patch('servo_motor.sleep') as sleep:
+            valve = SolenoidValve()
+            valve.setup_pins(pin=23)
+            valve.run(duration=2)
+            valve.close()
+        gpio.setup.assert_called_once_with(23, gpio.OUT, initial=0)
+        self.assertEqual([call.args for call in gpio.output.call_args_list],
+                         [(23, 1), (23, 0), (23, 0)])
+        gpio.PWM.assert_not_called()
+        gpio.cleanup.assert_called_once_with(23)
+        sleep.assert_called_once_with(2)
+
+    def test_valve_interrupt_always_sets_low(self):
+        valve = SolenoidValve()
+        valve.digital = Mock()
+        with patch('servo_motor.sleep', side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                valve.run(duration=5)
+        self.assertEqual([call.args for call in valve.digital.write.call_args_list], [(True,), (False,)])
+
+    def test_zero_duration_never_opens_valve(self):
+        valve = SolenoidValve()
+        valve.digital = Mock()
+        with patch('servo_motor.sleep') as sleep:
+            valve.run(duration=0)
+        valve.digital.write.assert_called_once_with(False)
+        sleep.assert_not_called()
 
     def test_expander_output_latch_is_low_before_enabling_and_after_close(self):
         events = []

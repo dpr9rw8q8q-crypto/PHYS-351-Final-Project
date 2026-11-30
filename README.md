@@ -288,7 +288,7 @@ The code then works through separate, labeled blocks:
 4. Open sugar if `sugar_duration` is greater than zero.
 5. Run the DC motor and stepper together for stirring.
 
-Each valve's `run()` method closes the valve after its duration. A zero-duration valve is skipped. The expander valves use `duty_cycle=100` for full on/off dispensing; sugar percentage changes the **open time**, not the PWM duty.
+Each valve's `run()` method closes the valve after its duration. A zero-duration valve is skipped. All valves use digital HIGH to open and LOW to close, on both Pi GPIO and the expander. For example, `valve_water.run(duration=water_duration)` holds the output HIGH for the chosen time. Sugar percentage changes the **open time**. The valve driver does not use PWM.
 
 During stirring, the DC motor uses 50% duty at 100 Hz. The stepper runs `STIR_STEPS` with a delay of `STIR_SECONDS / STIR_STEPS` between steps. With the current settings, that is 200 steps with a 0.015-second delay. Real stirring takes slightly longer because GPIO operations also take time.
 
