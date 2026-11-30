@@ -417,3 +417,10 @@ The test sets LOW, holds HIGH for five seconds, sets LOW, and releases the GPIO.
 The normal `main.py` still sends valve signals to expander channels 0–3; this standalone test does not change those assignments. A DEMO label means the main program is not operating hardware.
 
 Use the GPIO as the control input of the valve driver/relay, with a suitable external valve supply and the grounding required by the driver. Do not power the solenoid coil directly from a Pi GPIO. A conventional three-wire hobby servo requires position pulses and will not be controlled correctly by this solenoid HIGH/LOW driver.
+
+
+### Open error logs from the Pi desktop
+
+Copy `Open Error Logs.desktop` to the Pi desktop. Right-click it and select **Allow Launching** or **Make Executable** if prompted. Double-click it to open `~/.cache/bob-omb-tea` in the file manager without opening a terminal. It works even if the project was moved or the tea maker is still running.
+
+Open `main.log` for the tea-maker shortcut's errors, or `website.log` for the website-only shortcut's errors. The newest run is at the bottom. If the folder is empty, run one of those shortcuts first. Chromium's separate log is `~/.cache/tea-maker-browser.log`.

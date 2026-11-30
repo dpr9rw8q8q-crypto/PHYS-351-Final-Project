@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Bob-omb Error Logs
+Comment=Open the tea maker's cached error logs
+Exec=/usr/bin/python3 -c "from pathlib import Path; import subprocess; folder=Path.home()/'.cache'/'bob-omb-tea'; folder.mkdir(parents=True,exist_ok=True); subprocess.run(['xdg-open',str(folder)],check=True)"
+Icon=folder-open
+Terminal=false
+StartupNotify=false
+Categories=Utility;

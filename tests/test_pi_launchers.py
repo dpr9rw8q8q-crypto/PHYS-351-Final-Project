@@ -51,6 +51,18 @@ class LauncherTests(unittest.TestCase):
                     self.assertEqual(result.returncode,0,result.stderr)
                     self.assertEqual(json.loads(result.stdout),[str(project/'pi_launcher.py'),target])
 
+    def test_error_logs_shortcut_opens_cache_without_project_or_terminal(self):
+        config, command = desktop_command(ROOT/'Open Error Logs.desktop')
+        self.assertEqual(config['Desktop Entry']['Terminal'], 'false')
+        self.assertEqual(command[:2], ['/usr/bin/python3', '-c'])
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            with patch.object(Path, 'home', return_value=home), patch.object(subprocess, 'run') as run:
+                exec(compile(command[2], '<error log shortcut>', 'exec'), {})
+            folder = home/'.cache/bob-omb-tea'
+            self.assertTrue(folder.is_dir())
+            run.assert_called_once_with(['xdg-open', str(folder)], check=True)
+
     def test_broken_virtual_environment_is_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:
             project=Path(tmp)
