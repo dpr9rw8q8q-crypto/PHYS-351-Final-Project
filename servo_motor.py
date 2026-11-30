@@ -75,7 +75,7 @@ def main():
     valve.setup_pins(pin=21)
     try:
         print("Opening the solenoid valve for 1 second.")
-        valve.run(duty_cycle=100, duration=1)
+        valve.run(duty_cycle=100, duration=5)
     except KeyboardInterrupt:
         print("\nProgram ended.")
     finally:
