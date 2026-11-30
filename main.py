@@ -43,7 +43,7 @@ def main():
     IDLE_SECONDS = 3      # Minimum snowy idle time before detecting the next customer, to prevent accidental triggers.
 
     DC_FREQ = 100
-    DE_DC = 50
+    DC_DC = 50
 
 
     # 2. Keep the website running while this main thread operates the machine.

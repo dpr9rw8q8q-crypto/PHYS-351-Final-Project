@@ -4,6 +4,7 @@ from pathlib import Path
 import os
 import json
 import shutil
+import signal
 import socket
 import stat
 import subprocess
@@ -71,6 +72,26 @@ class OrderRequestHandler(SimpleHTTPRequestHandler):
             super().do_GET()
 
     def do_POST(self):
+        if self.path == "/api/quit":
+            expected = f"{HOST}:{self.server.server_port}"
+            if (self.headers.get("Origin") != "http://" + expected
+                    or self.headers.get("Host") != expected):
+                self.send_error(403, "Quit must come from the local tea maker page.")
+                return
+            stop_event = getattr(self.server, "stop_event", None)
+            if stop_event is None:
+                self.send_error(503, "Shutdown is unavailable on this server.")
+                return
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            self.wfile.flush()
+            stop_event.set()
+            if getattr(self.server, "runs_machine", False):
+                # Like Ctrl+C: interrupt the main thread even during a long sleep.
+                # Its finally blocks switch outputs off before the program exits.
+                os.kill(os.getpid(), signal.SIGINT)
+            return
         if self.path == "/api/begin":
             expected_origin = f"http://{HOST}:{self.server.server_port}"
             if self.headers.get("Origin") != expected_origin:
@@ -239,11 +260,14 @@ def find_browser():
 def website_start(on_order=None, stop_event=None, on_begin=None):
     if not (ROOT / "JScratch" / "canvas.html").is_file():
         raise RuntimeError("Keep website.py next to the JScratch folder.")
+    stop_event = stop_event if stop_event is not None else threading.Event()
     browser = find_browser()
     on_mac = sys.platform == "darwin"
     env = os.environ.copy() if on_mac else desktop_environment()
     handler = partial(OrderRequestHandler, directory=str(ROOT))
     with ThreadingHTTPServer((HOST, PORT), handler) as server:
+        server.stop_event = stop_event
+        server.runs_machine = on_order is not None
         server.order_callback = on_order
         server.begin_callback = on_begin
         server.timeout = 0.2
@@ -277,11 +301,8 @@ def website_start(on_order=None, stop_event=None, on_begin=None):
         display = "JScratch canvas on Mac" if on_mac else f"fullscreen on {OUTPUT}"
         print(f"Serving {url}\nOpening {display}. Browser log: {log_path}")
         try:
-            if stop_event is None:
-                server.serve_forever()
-            else:
-                while not stop_event.is_set():
-                    server.handle_request()
+            while not stop_event.is_set():
+                server.handle_request()
         except KeyboardInterrupt:
             print("\nServer stopped.")
         finally:

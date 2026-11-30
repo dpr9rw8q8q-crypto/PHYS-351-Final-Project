@@ -26,7 +26,7 @@ class OneOrder(Queue):
 
 
 class MainTests(unittest.TestCase):
-    def run_sequence(self, demo, fail=False, selected_order=None, sensor_error=None, setup_error=None, missing_echo=False):
+    def run_sequence(self, demo, fail=False, selected_order=None, sensor_error=None, setup_error=None, missing_echo=False, interrupt=False):
         stages, events, devices = [], [], []
         begin_callbacks = []
         order = selected_order or {'beverage':'syrup2','sugar':50,'size':'large'}
@@ -47,6 +47,7 @@ class MainTests(unittest.TestCase):
                 if setup_error: raise setup_error
             def run(self, **kwargs):
                 events.append(('valve',self.index,kwargs['duration']))
+                if interrupt: raise KeyboardInterrupt
                 if fail: raise OSError('Valve fault')
             def start(self, **kwargs): events.append(('dc','start'))
             def move(self, **kwargs): events.append(('stepper',kwargs['steps']))
@@ -122,6 +123,11 @@ class MainTests(unittest.TestCase):
         _, events, _ = self.run_sequence(False, selected_order={"beverage":"syrup1","sugar":25,"size":"medium"})
         self.assertEqual([event for event in events if event[0] == "valve"],
                          [("valve",0,6),("valve",1,1.5),("valve",3,0.375)])
+
+    def test_quit_during_dispensing_closes_all_devices(self):
+        stages, events, _ = self.run_sequence(False, interrupt=True)
+        self.assertNotIn('complete', stages)
+        self.assertEqual(events[-6:], [('close', i) for i in [5,4,3,2,1,0]])
 
     def test_fault_closes_all_devices(self):
         stages,events,_ = self.run_sequence(False,True)

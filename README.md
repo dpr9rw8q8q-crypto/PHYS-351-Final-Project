@@ -399,3 +399,6 @@ Keep `pi_launcher.py` in the repository and copy `Run Tea Maker.desktop` to the 
 If the shortcut displays a startup error, the traceback is saved in `~/.cache/bob-omb-tea/main.log`. Browser output is saved separately in `~/.cache/tea-maker-browser.log`. These logs identify errors unrelated to GPIO, such as a port already being used or a missing browser.
 
 A hardware fault after dispensing starts stops that order and shows an error. It does not replay the partially dispensed order as a successful demo.
+
+
+The small **×** in the top-right corner is always visible. Press it with a mouse or touch to stop the program immediately. During an order, the program runs its cleanup to switch off valves and motors, then closes its browser window. It also works when running `website.py` alone.

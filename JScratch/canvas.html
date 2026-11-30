@@ -31,6 +31,11 @@ body{display:block;background:#000}
     pointer-events:none;
     white-space:pre;
 }
+/* Outside the canvas so every scene keeps the exit control visible. */
+#quit-program{position:fixed;top:max(4px,env(safe-area-inset-top));right:max(4px,env(safe-area-inset-right));z-index:2147483647;width:28px;height:28px;padding:0;border:1px solid #ffffff65;border-radius:50%;background:#15352ee8;color:#fff4df;font:24px/24px sans-serif;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#quit-program:hover,#quit-program:active{background:#9c3039}
+#quit-program:focus-visible{outline:2px solid #ffdf90;outline-offset:2px}
+#quit-program:disabled{opacity:.7;cursor:wait}
 </style>
 </head>
 <body>
@@ -40,6 +45,8 @@ body{display:block;background:#000}
 </div>
 
 <div id="variable-monitor"></div>
+<button id="quit-program" type="button" aria-label="Stop and close program" title="Stop and close program">×</button>
+<script src="js/tea-exit.js"></script>
 
 
 <script src="js/vendor/gifuct.js"></script>
