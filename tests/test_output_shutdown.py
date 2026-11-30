@@ -53,6 +53,20 @@ class ShutdownTests(TestCase):
         gpio.cleanup.assert_called_once_with(23)
         sleep.assert_called_once_with(2)
 
+    def test_valve_supports_bcm21_and_other_header_gpio(self):
+        for number in range(28):
+            with self.subTest(bcm=number):
+                gpio = Mock(LOW=0, OUT=1)
+                with patch.object(pins, 'pi_gpio', return_value=gpio), patch('servo_motor.sleep'):
+                    valve = SolenoidValve()
+                    valve.setup_pins(pin=number)
+                    valve.run(duration=1)
+                    valve.close()
+                gpio.setup.assert_called_once_with(number, gpio.OUT, initial=0)
+                self.assertEqual([call.args for call in gpio.output.call_args_list],
+                                 [(number, 1), (number, 0), (number, 0)])
+                gpio.PWM.assert_not_called()
+
     def test_valve_interrupt_always_sets_low(self):
         valve = SolenoidValve()
         valve.digital = Mock()

@@ -402,3 +402,18 @@ A hardware fault after dispensing starts stops that order and shows an error. It
 
 
 The small **×** in the top-right corner is always visible. Press it with a mouse or touch to stop the program immediately. During an order, the program runs its cleanup to switch off valves and motors, then closes its browser window. It also works when running `website.py` alone.
+
+
+### Test a solenoid driver on BCM GPIO 21
+
+Close the tea-maker app first, then run this from the repository folder on the Pi:
+
+```sh
+python3 servo_motor.py --pin 21 --seconds 5
+```
+
+The test sets LOW, holds HIGH for five seconds, sets LOW, and releases the GPIO. It prints GPIO readback and does not fall back to demo. Errors remain visible in the terminal. BCM GPIO 21 is physical header pin 40; physical pin 21 is a different GPIO. For another available BCM output, change `--pin`. A pin used by the touchscreen, SPI, another enabled peripheral, or another process may not be available.
+
+The normal `main.py` still sends valve signals to expander channels 0–3; this standalone test does not change those assignments. A DEMO label means the main program is not operating hardware.
+
+Use the GPIO as the control input of the valve driver/relay, with a suitable external valve supply and the grounding required by the driver. Do not power the solenoid coil directly from a Pi GPIO. A conventional three-wire hobby servo requires position pulses and will not be controlled correctly by this solenoid HIGH/LOW driver.
