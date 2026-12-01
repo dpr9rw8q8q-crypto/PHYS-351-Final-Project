@@ -1,0 +1,34 @@
+# Code written with assistance from OpenAI ChatGPT (Codex).
+from itertools import cycle
+from unittest.mock import patch
+import main as controller
+from website import update_progress
+from tools.demo_hardware import DemoGPIO, DemoExpander
+
+
+def show_progress(stage, message, *args, **settings):
+    settings["demo"] = True
+    if stage == "complete":
+        message = "Demo complete. No drink was dispensed."
+    update_progress(stage, message, *args, **settings)
+
+
+def main():
+    # Run main.py itself: all its settings, order logic, and component drivers.
+    # Only GPIO/I2C connections and sensor readings are replaced. No real outputs.
+    gpio = DemoGPIO()
+    expander_board = DemoExpander()
+    print("DEMO: running main.py with simulated GPIO and I2C.", flush=True)
+    with patch("components.pins.pi_gpio", return_value=gpio), \
+         patch("components.DC_motor.pi_gpio", return_value=gpio), \
+         patch("components.pins._board", return_value=expander_board), \
+         patch("components.HCSR04.HCSR04.read_distance", side_effect=cycle((0.8, 0.1))), \
+         patch.object(controller, "update_progress", side_effect=show_progress):
+        controller.main()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\nDemo stopped.")

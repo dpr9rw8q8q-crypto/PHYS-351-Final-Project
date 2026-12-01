@@ -1,6 +1,6 @@
 import time
 import csv
-from pins import Pin, require_pi
+from .pins import Pin, require_pi
 
 # Code Works
 

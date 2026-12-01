@@ -1,138 +1,196 @@
-# Tests written with assistance from OpenAI ChatGPT (Codex).
+"""Exercise one shared order sequence with real drivers in demo and named failures."""
 import ast
+from contextlib import ExitStack
 import json
-import importlib.util
 from pathlib import Path
 from queue import Queue
 import sys
-import types
+import threading
 import unittest
-from unittest.mock import patch, Mock
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-import website
-spec = importlib.util.spec_from_file_location('tea_main', ROOT / 'main.py')
-app = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(app)
+import main as app
+import demo
+from tools.demo_hardware import DemoGPIO, DemoExpander
 
 
 class OneOrder(Queue):
     def get(self, *args, **kwargs):
-        if getattr(self, 'used', False): raise KeyboardInterrupt
-        result = super().get(*args, **kwargs)
+        if getattr(self, 'used', False):
+            raise KeyboardInterrupt
         self.used = True
-        return result
+        return super().get(*args, **kwargs)
 
 
 class MainTests(unittest.TestCase):
-    def run_sequence(self, demo, fail=False, selected_order=None, sensor_error=None, setup_error=None, missing_echo=False, interrupt=False):
+    def run_sequence(self, simulated=False, order=None, sensor_error=None,
+                     setup_failure=None, run_failure=None, interrupted=False, missing_echo=False, cleanup_failure=None):
         stages, events, devices = [], [], []
-        begin_callbacks = []
-        order = selected_order or {'beverage':'syrup2','sugar':50,'size':'large'}
-        saved_order = Mock()
-        saved_order.read_text.return_value = json.dumps(order)
-        def start_site(on_order, stop_event, on_begin):
-            begin_callbacks.append(on_begin)
+        callbacks = []
+        order = order or {'beverage':'syrup2','sugar':50,'size':'large'}
+        saved = Mock()
+        saved.read_text.return_value = json.dumps(order)
+        gpio, board = DemoGPIO(), DemoExpander()
+
+        def site(on_order, stop_event, on_begin):
+            callbacks.append(on_begin)
             on_order(order)
             stop_event.wait(3)
-        def report(stage, *args, **kwargs):
-            stages.append(stage)
-            if kwargs.get("section") == "intro":
-                begin_callbacks[0]()
+
+        def report(stage, *args, **settings):
+            stages.append((stage, args, settings))
+            if settings.get('section') == 'intro':
+                callbacks[0]()
+
         class Device:
             def __init__(self):
-                self.index = len(devices); devices.append(self)
-            def setup_pins(self, **kwargs):
-                if setup_error: raise setup_error
-            def run(self, **kwargs):
-                events.append(('valve',self.index,kwargs['duration']))
-                if interrupt: raise KeyboardInterrupt
-                if fail: raise OSError('Valve fault')
-            def start(self, **kwargs): events.append(('dc','start'))
-            def move(self, **kwargs): events.append(('stepper',kwargs['steps']))
+                self.index = len(devices)
+                devices.append(self)
+            def setup_pins(self, **settings):
+                if self.index == setup_failure:
+                    raise OSError('GPIO busy')
+            def run(self, **settings):
+                events.append(('valve', self.index, settings['duration']))
+                if interrupted:
+                    raise KeyboardInterrupt
+                if self.index == run_failure:
+                    raise OSError('Output failed')
+            def start(self, **settings):
+                events.append(('dc', 'start'))
+                if self.index == run_failure:
+                    raise OSError('Output failed')
+            def move(self, **settings):
+                events.append(('stepper', settings['steps']))
+                if self.index == run_failure:
+                    raise OSError('Output failed')
             def stop(self): events.append(('dc','stop'))
-            def close(self): events.append(('close',self.index))
+            def close(self):
+                events.append(('close',self.index))
+                if self.index == cleanup_failure:
+                    raise OSError('Cleanup fault')
+
         class Sensor:
-            def setup_pins(self, **kwargs):
-                if sensor_error: raise sensor_error
+            def setup_pins(self, **settings):
+                if sensor_error:
+                    raise sensor_error
             def read_distance(self):
-                if missing_echo: return None
-                self.count = getattr(self, "count", 0) + 1
-                return 0.8 if self.count == 1 else 0.1
+                if missing_echo:
+                    return None
+                self.count = getattr(self, 'count', 0) + 1
+                return .8 if self.count == 1 else .1
             def close(self): pass
-        modules = {name:types.SimpleNamespace(**{cls:Device}) for name,cls in
-                   [('servo_motor','SolenoidValve'),('DC_motor','DCMotor'),('stepper_motor','StepperMotor')]}
-        modules['HCSR04'] = types.SimpleNamespace(HCSR04=Sensor)
-        modules['pins'] = types.SimpleNamespace(expander=lambda x:x)
-        with patch.dict(sys.modules,modules), patch.multiple(app, HCSR04=Sensor, SolenoidValve=Device, DCMotor=Device, StepperMotor=Device, expander=lambda x:x), patch.object(app,'Queue',OneOrder), patch.object(app,'RESULTS',saved_order), \
-             patch.object(app,'website_start',side_effect=start_site), \
-             patch.object(app,'update_progress',side_effect=report), \
-             patch('sys.platform','linux'), patch('sys.argv',['main.py','--demo'] if demo else ['main.py']), \
-             patch('time.monotonic', side_effect=range(0,1000,11)), \
-             patch('time.sleep') as sleep:
-            with self.assertRaises(KeyboardInterrupt): app.main()
-        saved_order.read_text.assert_called_once_with(encoding="utf-8")
-        self.assertEqual(len(begin_callbacks), 1, "Website must start only once")
-        return stages,events,sleep
 
-    def test_missing_gpio_still_completes_demo_order(self):
-        stages, events, _ = self.run_sequence(False, sensor_error=ModuleNotFoundError("RPi.GPIO"))
-        self.assertIn("complete", stages)
-        self.assertFalse(events, "No actuators should be initialized in demo mode")
+        expected_error = RuntimeError if sensor_error or missing_echo or setup_failure is not None or run_failure is not None or cleanup_failure is not None else KeyboardInterrupt
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(app,'Queue',OneOrder))
+            stack.enter_context(patch.object(app,'RESULTS',saved))
+            stack.enter_context(patch.object(app,'website_start',side_effect=site))
+            stack.enter_context(patch.object(app,'update_progress',side_effect=report))
+            stack.enter_context(patch('website.update_progress',side_effect=report))
+            stack.enter_context(patch('time.monotonic',side_effect=range(0,10000,11)))
+            sleep = stack.enter_context(patch('time.sleep'))
+            if simulated:
+                for module in ('components.servo_motor','components.DC_motor','components.stepper_motor'):
+                    stack.enter_context(patch(module+'.sleep',sleep))
+                original_import = __import__
+                def guarded_import(name, *args, **settings):
+                    if name.split('.')[0] in {'RPi','lgpio','board','adafruit_aw9523'}:
+                        raise AssertionError('Demo attempted a real hardware import: '+name)
+                    return original_import(name, *args, **settings)
+                stack.enter_context(patch('builtins.__import__', side_effect=guarded_import))
+                stack.enter_context(patch.object(demo,'DemoGPIO',return_value=gpio))
+                stack.enter_context(patch.object(demo,'DemoExpander',return_value=board))
+                stack.enter_context(patch.object(demo,'update_progress',side_effect=report))
+            else:
+                stack.enter_context(patch.multiple(app,HCSR04=Sensor,SolenoidValve=Device,
+                    DCMotor=Device,StepperMotor=Device,expander=lambda value:value))
+            with self.assertRaises(expected_error) as raised:
+                (demo.main if simulated else app.main)()
+        self.assertEqual(len(callbacks),1)
+        if sensor_error or missing_echo:
+            saved.read_text.assert_not_called()
+        else:
+            saved.read_text.assert_called_once_with(encoding='utf-8')
+        return stages,events,sleep,gpio,board,raised.exception
 
-    def test_sensor_runtime_error_still_completes_demo_order(self):
-        stages, events, _ = self.run_sequence(False, sensor_error=RuntimeError("Cannot determine SOC peripheral base address"))
-        self.assertIn("complete", stages)
-        self.assertFalse(events)
-
-    def test_disconnected_sensor_falls_back_after_timeout(self):
-        stages, events, _ = self.run_sequence(False, missing_echo=True)
-        self.assertIn("complete", stages)
-        self.assertFalse(events)
-
-    def test_missing_i2c_closes_partial_setup_then_simulates(self):
-        stages, events, _ = self.run_sequence(False, setup_error=OSError("I2C board unavailable"))
-        self.assertIn("complete", stages)
-        self.assertEqual(events, [("close", 0)])
-
-    def test_main_has_no_helpers(self):
+    def test_main_keeps_one_flat_main_and_no_simulation_switch(self):
         tree = ast.parse((ROOT/'main.py').read_text())
         self.assertEqual([n.name for n in ast.walk(tree) if isinstance(n,ast.FunctionDef)],['main'])
+        self.assertNotIn('demo', (ROOT/'main.py').read_text().lower())
 
-
-    def test_demo_sequence_and_timings(self):
-        stages,events,sleep = self.run_sequence(True)
-        self.assertEqual(stages,['idle','idle','ready','ready','queued','water','syrup2','sugar','stirring','complete','idle','ready','ready'])
-        self.assertEqual([c.args[0] for c in sleep.call_args_list],[3,8,2,1,3,6,3])
-        self.assertFalse(events)
+    def test_demo_executes_real_main_and_component_drivers(self):
+        stages,_,sleep,gpio,board,_ = self.run_sequence(simulated=True)
+        self.assertEqual([stage[0] for stage in stages],
+            ['idle','idle','ready','ready','queued','water','syrup2','sugar','stirring','complete','idle','ready','ready'])
+        # Real StepperMotor.move executed 200 steps, rather than a copied demo sleep.
+        self.assertEqual(sum(call.args == (.015,) for call in sleep.call_args_list),200)
+        self.assertTrue(any(call.args == (8,) for call in sleep.call_args_list))
+        self.assertEqual(gpio.levels,{})
+        self.assertEqual(len(board.pins),4)
+        self.assertTrue(all(not pin.value for pin in board.pins.values()))
+        self.assertTrue(all(settings.get('demo') for stage,_,settings in stages if stage != 'water' and stage != 'syrup2' and stage != 'sugar'))
+        complete = next(args[0] for stage,args,_ in stages if stage == 'complete')
+        self.assertIn('No drink was dispensed',complete)
 
     def test_hardware_order_and_cleanup(self):
-        stages,events,_ = self.run_sequence(False)
-        self.assertEqual(events[:6],[('valve',0,8),('valve',2,2),('valve',3,1),
-                                     ('dc','start'),('stepper',200),('dc','stop')])
-        self.assertEqual(events[-6:],[('close',i) for i in [5,4,3,2,1,0]])
-        self.assertIn('complete', stages)
+        stages,events,*_ = self.run_sequence()
+        self.assertEqual(events[:6],[('valve',0,8),('valve',2,2),('valve',3,1),('dc','start'),('stepper',200),('dc','stop')])
+        self.assertEqual(events[-6:],[('close',i) for i in (5,4,3,2,1,0)])
+        self.assertIn('complete',[stage[0] for stage in stages])
 
-    def test_plain_water_skips_both_syrups_and_zero_sugar(self):
-        stages, events, _ = self.run_sequence(False, selected_order={"beverage":"water","sugar":0,"size":"small"})
-        self.assertEqual([event for event in events if event[0] == "valve"], [("valve",0,4)])
-        self.assertNotIn("sugar", stages)
+    def test_plain_water_skips_syrups_and_sugar(self):
+        stages,events,*_ = self.run_sequence(order={'beverage':'water','sugar':0,'size':'small'})
+        self.assertEqual([event for event in events if event[0]=='valve'],[('valve',0,4)])
+        self.assertNotIn('sugar',[stage[0] for stage in stages])
 
-    def test_syrup1_uses_its_own_valve(self):
-        _, events, _ = self.run_sequence(False, selected_order={"beverage":"syrup1","sugar":25,"size":"medium"})
-        self.assertEqual([event for event in events if event[0] == "valve"],
-                         [("valve",0,6),("valve",1,1.5),("valve",3,0.375)])
+    def test_syrup1_timing(self):
+        _,events,*_ = self.run_sequence(order={'beverage':'syrup1','sugar':25,'size':'medium'})
+        self.assertEqual([event for event in events if event[0]=='valve'],[('valve',0,6),('valve',1,1.5),('valve',3,.375)])
 
-    def test_quit_during_dispensing_closes_all_devices(self):
-        stages, events, _ = self.run_sequence(False, interrupt=True)
-        self.assertNotIn('complete', stages)
-        self.assertEqual(events[-6:], [('close', i) for i in [5,4,3,2,1,0]])
+    def test_each_component_setup_failure_names_component_and_closes_partial_setup(self):
+        for index,name in enumerate(('Water valve','Syrup 1 valve','Syrup 2 valve','Sugar valve','DC stirrer','Stepper stirrer')):
+            with self.subTest(component=name):
+                stages,events,_,_,_,error = self.run_sequence(setup_failure=index)
+                self.assertIn(name+' setup failed',str(error))
+                self.assertEqual(events,[('close',i) for i in reversed(range(index+1))])
+                self.assertNotIn('complete',[stage[0] for stage in stages])
 
-    def test_fault_closes_all_devices(self):
-        stages,events,_ = self.run_sequence(False,True)
-        self.assertIn('error', stages)
-        self.assertEqual(events[-6:],[('close',i) for i in [5,4,3,2,1,0]])
+    def test_each_running_component_error_names_component_and_stops(self):
+        for index,name in enumerate(('Water valve','Syrup 1 valve','Syrup 2 valve','Sugar valve','DC stirrer','Stepper stirrer')):
+            with self.subTest(component=name):
+                order={'beverage':'syrup1' if index==1 else 'syrup2','sugar':50,'size':'large'}
+                stages,events,_,_,_,error = self.run_sequence(order=order,run_failure=index)
+                self.assertIn(name+' operation failed',str(error))
+                self.assertEqual(events[-6:],[('close',i) for i in (5,4,3,2,1,0)])
+                self.assertNotIn('complete',[stage[0] for stage in stages])
+                self.assertIn(name,next(args[0] for stage,args,_ in stages if stage=='error'))
 
+    def test_sensor_error_names_pins_and_stops(self):
+        for error in (ModuleNotFoundError('RPi.GPIO'),RuntimeError('GPIO busy')):
+            with self.subTest(error=error):
+                stages,events,_,_,_,raised = self.run_sequence(sensor_error=error)
+                self.assertRegex(str(raised), r'Customer sensor \(TRIG BCM \d+, ECHO BCM \d+\) failed:')
+                self.assertFalse(events)
+                self.assertEqual(stages[-1][0],'error')
 
-if __name__ == '__main__': unittest.main()
+    def test_sensor_timeout_stops(self):
+        *_,error = self.run_sequence(missing_echo=True)
+        self.assertIn('no valid echoes',str(error))
+
+    def test_quit_during_dispensing_closes_outputs(self):
+        stages,events,*_ = self.run_sequence(interrupted=True)
+        self.assertEqual(events[-6:],[('close',i) for i in (5,4,3,2,1,0)])
+        self.assertNotIn('complete',[stage[0] for stage in stages])
+
+    def test_cleanup_failure_still_closes_other_devices_and_prevents_completion(self):
+        stages, events, _, _, _, error = self.run_sequence(cleanup_failure=5)
+        self.assertIn('Stepper stirrer cleanup failed', str(error))
+        self.assertEqual(events[-6:], [('close',i) for i in (5,4,3,2,1,0)])
+        self.assertNotIn('complete', [stage[0] for stage in stages])
+
+    def test_cleanup_failure_preserves_original_operation_error(self):
+        _, events, _, _, _, error = self.run_sequence(run_failure=0, cleanup_failure=5)
+        self.assertIn('Water valve operation failed', str(error))
+        self.assertEqual(events[-6:], [('close',i) for i in (5,4,3,2,1,0)])

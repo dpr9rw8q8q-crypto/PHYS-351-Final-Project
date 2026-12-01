@@ -8,10 +8,19 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import website
-import pi_launcher
+from tools import pi_launcher
 
 
 class PiFallbackTests(unittest.TestCase):
+    def test_successful_http_requests_do_not_fill_error_log(self):
+        handler = object.__new__(website.OrderRequestHandler)
+        with patch.object(website.SimpleHTTPRequestHandler, 'log_request') as log:
+            handler.log_request(200)
+            handler.log_request(304)
+            log.assert_not_called()
+            handler.log_request(500)
+            log.assert_called_once_with(500, '-')
+
     def test_x11_desktop_does_not_require_wayland(self):
         with patch.dict(os.environ, {"DISPLAY": ":0"}, clear=True), patch.object(Path, "glob", return_value=[]):
             env = website.desktop_environment()

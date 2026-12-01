@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Desktop launcher helper. Keep this beside main.py and website.py on the Pi."""
+"""Desktop launcher helper. Keep this in the project tools/ folder on the Pi."""
 # Code written with assistance from OpenAI ChatGPT (Codex).
 import argparse
 import fcntl
@@ -57,12 +57,15 @@ def choose_python(project):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("script", choices=("main.py", "website.py"))
+    parser.add_argument("script", choices=("main.py", "website.py", "demo.py"))
     parser.add_argument("--check", action="store_true", help="print paths without running the project")
     args = parser.parse_args()
-    project = Path(__file__).resolve().parent
+    project = Path(__file__).resolve().parents[1]
     if not all((project / name).is_file() for name in ("main.py", "website.py", "JScratch/canvas.html")):
-        show_error("Keep pi_launcher.py inside the project beside main.py, website.py and JScratch.")
+        show_error("Keep tools/pi_launcher.py inside the project, with main.py, website.py and JScratch at its root.")
+        return 1
+    if not (project / args.script).is_file():
+        show_error("Missing script: " + str(project / args.script))
         return 1
     python = choose_python(project)
     if args.check:
@@ -74,7 +77,7 @@ def main():
     state_dir = Path.home() / ".cache" / "bob-omb-tea"
     state_dir.mkdir(parents=True, exist_ok=True)
     log_path = state_dir / (args.script[:-3] + ".log")
-    # The two shortcuts share a lock so they cannot both take port 8000.
+    # All program shortcuts share a lock so they cannot both take port 8000.
     with (state_dir / "launcher.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

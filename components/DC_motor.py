@@ -1,4 +1,4 @@
-from pins import ExpanderPin, Pin, expander, pi_gpio
+from .pins import ExpanderPin, Pin, expander, pi_gpio
 from time import sleep
 
 # BCM GPIO for PWM; expander(0..15) for full on/off only.

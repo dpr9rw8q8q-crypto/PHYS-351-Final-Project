@@ -1,4 +1,4 @@
-"""AW9523B GPIO helper and terminal test. Run python3 AW9523B.py --help."""
+"""AW9523B GPIO helper and terminal test. Run python3 -m components.drivers.AW9523B --help."""
 
 import argparse
 

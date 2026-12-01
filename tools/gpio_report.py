@@ -181,7 +181,7 @@ def main():
     for error in (pin_err, gpio_err):
         if error:
             print(f'\nNote: {error}')
-    print('\nTip: sudo python3 gpio_report.py gives permission to inspect GPIO metadata.')
+    print('\nTip: sudo python3 tools/gpio_report.py gives permission to inspect GPIO metadata.')
     print('Optional: --scan 1 probes header I2C bus 1; use only with probe-safe devices.\n')
 
 

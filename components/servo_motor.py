@@ -4,7 +4,7 @@ import argparse
 from math import isfinite
 from time import sleep
 
-from pins import Pin
+from .pins import Pin
 
 
 # Use a BCM GPIO number, or pass expander(0..15) from main.py.

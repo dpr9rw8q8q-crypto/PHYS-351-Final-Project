@@ -4,6 +4,34 @@ This project uses a Raspberry Pi to take an order, dispense a drink, and stir it
 
 All of the main sequence is inside `def main()`. Read its numbered comments from top to bottom.
 
+## Folder layout
+
+```text
+final/
+├── main.py                 # Real hardware order sequence
+├── demo.py                 # Run main.py with simulated GPIO
+├── website.py              # Shared local website server
+├── components/             # Sensor, valve, motor, RGB, and GPIO modules
+│   └── drivers/            # AW9523B and LIS3DH low-level drivers
+├── tools/                  # Desktop launcher and GPIO report utility
+├── shortcuts/              # Copy these .desktop files to the Pi desktop
+├── tests/                  # Automated checks
+└── JScratch/               # Interface, animation, and results.txt
+```
+
+Run commands from this folder. Hardware imports use paths such as `from components.servo_motor import SolenoidValve`. To run a component's built-in test, use its module name:
+
+```sh
+python3 -m components.servo_motor --pin 21 --seconds 5
+python3 -m components.HCSR04
+python3 -m components.drivers.AW9523B --help
+python3 tools/gpio_report.py --help
+```
+
+The sensor, valve, motor, and RGB tests operate real hardware. `--help` only prints usage.
+
+After updating the Pi repository, replace the old desktop shortcuts with the files from `shortcuts/`; they now locate `tools/pi_launcher.py`. Keep the complete folder structure together. The three entry-point commands (`main.py`, `demo.py`, and `website.py`) are unchanged.
+
 ## Start the program
 
 Open a terminal in the `final` folder and run:
@@ -12,15 +40,15 @@ Open a terminal in the `final` folder and run:
 python3 main.py
 ```
 
-On a Mac, the program automatically uses demo mode. It opens Chrome, simulates customer detection, and waits instead of operating hardware.
+`main.py` always uses real hardware and stops at the first error after attempting cleanup. It never switches to a simulation. The Pi needs its GPIO/I2C libraries installed, I2C enabled, and a desktop session with Chromium. Check pin assignments and calibrate dispensing times against the actual machine.
 
-To explicitly use demo mode, including on the Pi:
+For the complete animated demo on a Mac or Pi, run the separate script:
 
 ```bash
-python3 main.py --demo
+python3 demo.py
 ```
 
-On the Pi, running without `--demo` first tries the real sensor, valves, and motors. If GPIO or I2C setup fails, it keeps the website running and switches to demo mode. A sensor returning no valid echoes for 10 seconds also triggers demo mode; valid readings of a distant customer continue normal waiting. Demo progress is labeled **DEMO**, and completion confirms that no drink was dispensed. Restart the program after fixing hardware to try GPIO again. The Pi needs its hardware libraries installed, I2C enabled, and the desktop available for Chromium. The pin assignments and dispensing times in the code are placeholders until checked against the actual machine.
+`demo.py` calls `main.main()` directly and runs the same order sequence and component drivers. It replaces GPIO/I2C endpoints and supplies simulated distance readings, so it never operates real hardware. All durations, pin assignments, sugar/size calculations, progress stages, and cleanup come from `main.py`. Progress is labeled **DEMO**, and completion says that no drink was dispensed. `main.py` keeps one sequential `def main()` with imports at the top. `demo.py` is only a small launcher for that function.
 
 The website opens this same page on Mac and Pi:
 
@@ -77,12 +105,14 @@ The first section contains the values you are most likely to adjust.
 | `DC_MOTOR_PIN` | `12` | DC stirring motor control |
 | `STEPPER_PINS` | `(4, 22, 13, 19)` | Four stepper control signals |
 | `STEPPER_SLEEP_PIN` | `26` | Stepper driver sleep control |
-| `VALVE_WATER_CHANNEL` | `0` | Water valve expander channel |
-| `VALVE_SYRUP1_CHANNEL` | `1` | Syrup 1 valve expander channel |
-| `VALVE_SYRUP2_CHANNEL` | `2` | Syrup 2 valve expander channel |
-| `VALVE_SUGAR_CHANNEL` | `3` | Sugar valve expander channel |
+| `VALVE_WATER_PIN` | `expander(0)` | Water valve expander channel |
+| `VALVE_SYRUP1_PIN` | `expander(1)` | Syrup 1 valve expander channel |
+| `VALVE_SYRUP2_PIN` | `expander(2)` | Syrup 2 valve expander channel |
+| `VALVE_SUGAR_PIN` | `expander(3)` | Sugar valve expander channel |
 
 The sensor and motor pin numbers are **BCM GPIO numbers**. The valve channels are **AW9523B expander channels**, not Pi GPIO numbers. For example, `expander(0)` means channel 0 on the expander.
+
+You can change a valve assignment directly to a BCM GPIO number, for example `VALVE_WATER_PIN = 21`. Setup uses the assignment as written; do not wrap it in another `expander(...)` call.
 
 ### Timing settings
 
@@ -182,7 +212,7 @@ In hardware mode, it then checks the ultrasonic sensor:
 
 The sensor is closed before moving on to ordering.
 
-In demo mode, the program skips the sensor and simulates an arriving customer after the idle pause.
+In `demo.py`, the real sensor class still sets up and closes its simulated pins; only its distance readings are replaced. The main sequence handles arrival after the same idle pause.
 
 The program switches to `"intro"` and sends `customer=True` with the update. The website uses this arrival signal to play the sled animation once for that customer. It then shows Begin Order.
 
@@ -292,7 +322,7 @@ Each valve's `run()` method closes the valve after its duration. A zero-duration
 
 During stirring, the DC motor uses 50% duty at 100 Hz. The stepper runs `STIR_STEPS` with a delay of `STIR_SECONDS / STIR_STEPS` between steps. With the current settings, that is 200 steps with a 0.015-second delay. Real stirring takes slightly longer because GPIO operations also take time.
 
-In demo mode, the same stages and progress updates occur, but `time.sleep()` replaces hardware operation.
+In `demo.py`, main.py and the real component drivers execute unchanged. Their GPIO and I2C calls use in-memory endpoints, and sensor readings are simulated. Timing still comes from main.py.
 
 ## 8. Live progress on the website
 
@@ -339,14 +369,18 @@ On Ctrl+C, cleanup is attempted, `website_stop_event` is set, and the main threa
 
 | File | Purpose |
 | --- | --- |
-| `main.py` | Main sequence, settings, and website section switches |
+| `main.py` | Hardware-only sequence, settings, and website section switches |
+| `demo.py` | Runs main.py using simulated hardware endpoints; no copied order sequence |
 | `website.py` | Local web server, order saving, Begin Order signal, and progress state |
-| `HCSR04.py` | Ultrasonic sensor driver |
-| `servo_motor.py` | `SolenoidValve` driver; the filename is retained from earlier work |
-| `DC_motor.py` | DC motor driver |
-| `stepper_motor.py` | Stepper motor driver |
-| `pins.py` | Pi GPIO and expander pin wrapper |
-| `assets/AW9523B.py` | AW9523B expander helper |
+| `components/HCSR04.py` | Ultrasonic sensor driver |
+| `components/servo_motor.py` | `SolenoidValve` driver; the filename is retained from earlier work |
+| `components/DC_motor.py` | DC motor driver |
+| `components/stepper_motor.py` | Stepper motor driver |
+| `components/pins.py` | Pi GPIO and expander pin wrapper |
+| `components/drivers/AW9523B.py` | AW9523B expander helper |
+| `tools/component_feedback.py` | Named try/except for each component setup, operation, and cleanup |
+| `tools/order_progress.py` | Shared progress-bar percentage calculation |
+| `tools/demo_hardware.py` | In-memory GPIO, PWM, and expander endpoints for demo |
 | `JScratch/canvas.html` | Website entry page used on Mac and Pi |
 | `JScratch/intro.json` | Welcome text, company name, and intro timing |
 | `JScratch/program/intro.js` | Idle scene and welcome animation |
@@ -359,7 +393,7 @@ On Ctrl+C, cleanup is attempted, `website_stop_event` is set, and the main threa
 
 **Why does the screen stay idle?**
 
-On the Pi, check whether the sensor is returning valid readings. After the first drink, a reading greater than 0.65 meters is required before another approach can trigger the intro. In demo mode, arrival is simulated after the idle pause.
+On the Pi, check whether the sensor is returning valid readings. After the first drink, a reading greater than 0.65 meters is required before another approach can trigger the intro. In `demo.py`, arrival is simulated after the idle pause.
 
 **Why does pressing Begin Order matter?**
 
@@ -367,11 +401,11 @@ It signals the main loop that the customer is ready. The code waits for this sig
 
 **Why does a valve not open?**
 
-First check its duration. The unselected syrup and 0% sugar are intentionally skipped. Also check whether demo mode is enabled. Hardware mode still requires the correct expander address, channels, drivers, and connections.
+First check its duration. The unselected syrup and 0% sugar are intentionally skipped. Check which script you launched: `demo.py` never operates hardware. Hardware mode still requires the correct expander address, channels, drivers, and connections.
 
 **Why does the progress bar move without hardware on my Mac?**
 
-Mac mode is a timed demonstration. It uses the same screen updates without operating components.
+`demo.py` runs main.py and its component drivers on either Mac or Pi using simulated GPIO/I2C. The screen updates follow the same order sequence without activating physical components.
 
 **Why does a second copy of the program fail to start?**
 
@@ -394,7 +428,7 @@ The code includes comments crediting OpenAI ChatGPT (Codex) assistance. Review t
 
 ### Pi desktop shortcuts and startup errors
 
-Keep `pi_launcher.py` in the repository and copy `Run Tea Maker.desktop` to the Pi desktop. This shortcut starts `main.py` without a terminal window. The launcher prefers a working Python installation with `RPi.GPIO`; if none has GPIO, the website can still operate as a demo. Both Wayland and X11 desktop sessions are supported. Chromium and a logged-in graphical desktop are still required.
+Keep `tools/pi_launcher.py` in the repository and copy `shortcuts/Run Tea Maker.desktop` to the Pi desktop. This shortcut starts `main.py` without a terminal window. The launcher prefers a working Python installation with `RPi.GPIO`; if GPIO is unavailable, `main.py` raises an error. Use the separate demo shortcut to simulate the machine. Both Wayland and X11 desktop sessions are supported. Chromium and a logged-in graphical desktop are still required.
 
 If the shortcut displays a startup error, the traceback is saved in `~/.cache/bob-omb-tea/main.log`. Browser output is saved separately in `~/.cache/tea-maker-browser.log`. These logs identify errors unrelated to GPIO, such as a port already being used or a missing browser.
 
@@ -409,7 +443,7 @@ The small **×** in the top-right corner is always visible. Press it with a mous
 Close the tea-maker app first, then run this from the repository folder on the Pi:
 
 ```sh
-python3 servo_motor.py --pin 21 --seconds 5
+python3 -m components.servo_motor --pin 21 --seconds 5
 ```
 
 The test sets LOW, holds HIGH for five seconds, sets LOW, and releases the GPIO. It prints GPIO readback and does not fall back to demo. Errors remain visible in the terminal. BCM GPIO 21 is physical header pin 40; physical pin 21 is a different GPIO. For another available BCM output, change `--pin`. A pin used by the touchscreen, SPI, another enabled peripheral, or another process may not be available.
@@ -421,6 +455,36 @@ Use the GPIO as the control input of the valve driver/relay, with a suitable ext
 
 ### Open error logs from the Pi desktop
 
-Copy `Open Error Logs.desktop` to the Pi desktop. Right-click it and select **Allow Launching** or **Make Executable** if prompted. Double-click it to open `~/.cache/bob-omb-tea` in the file manager without opening a terminal. It works even if the project was moved or the tea maker is still running.
+Copy `shortcuts/Open Error Logs.desktop` to the Pi desktop. Right-click it and select **Allow Launching** or **Make Executable** if prompted. Double-click it to open `~/.cache/bob-omb-tea` in the file manager without opening a terminal. It works even if the project was moved or the tea maker is still running.
 
-Open `main.log` for the tea-maker shortcut's errors, or `website.log` for the website-only shortcut's errors. The newest run is at the bottom. If the folder is empty, run one of those shortcuts first. Chromium's separate log is `~/.cache/tea-maker-browser.log`.
+Open `main.log` for the tea-maker shortcut's errors, `website.log` for the website-only shortcut, or `demo.log` for the demo shortcut. The newest run is at the bottom. If the folder is empty, run one of those shortcuts first. Chromium's separate log is `~/.cache/tea-maker-browser.log`.
+
+
+### Stop on the first hardware error
+
+`main.py` runs the hardware sequence in order, with the website on a separate thread to keep it responsive. It always stops and raises the first hardware error, attempts cleanup, and closes its browser. No `--strict` setting is needed. Demo flags and automatic fallback have been removed from `main.py`. Successful website requests are omitted from the log; HTTP errors are still logged.
+
+`GPIO busy` during sensor setup means a requested GPIO could not be claimed. With the current settings, the trigger is BCM 17 and the echo is BCM 27. The error now names the exact BCM GPIO and input/output mode. Close other hardware programs and tests, and run `gpioinfo` on the Pi to inspect claimed lines and their consumers. If a touchscreen or other enabled kernel driver uses the pin, choose a genuinely unused GPIO and change both the wiring and the corresponding setting. Do not forcibly release a pin belonging to another device.
+
+
+### Separate demo desktop shortcut
+
+Copy `shortcuts/Run Demo.desktop` to the Pi desktop and allow launching if prompted. Keep `demo.py` and `tools/pi_launcher.py` in the repository. The shortcut finds the repository in the same home/Documents locations as the other shortcuts and starts the full simulated order cycle without a terminal. It writes errors to `~/.cache/bob-omb-tea/demo.log`.
+
+Use `shortcuts/Run Tea Maker.desktop` for real hardware, `shortcuts/Run Demo.desktop` for simulation, and `shortcuts/Run Website Only.desktop` for the website by itself. Close one before opening another; they share the same port and launcher lock. The × button stops either full program and the website-only script.
+
+
+### Component feedback and shared demo logic
+
+The explicit component names and numbered comments remain in `main.py`. Repeated error handling is in `tools/component_feedback.py`. Each `components.setup(...)` and `components.run(...)` call has its own `try/except` inside that helper, so a failure is identified immediately. For example:
+
+```python
+valve_water = components.setup("Water valve", SolenoidValve, pin=VALVE_WATER_PIN)
+components.run("Water valve", valve_water.run, duration=water_duration)
+```
+
+The log shows setup settings, success, and errors such as `Water valve setup failed: ...` or `Stepper stirrer operation failed: ...`. The sensor has its own named `try/except` in main.py. Errors retain their original traceback, stop preparation, and attempt cleanup of every component initialized so far. Cleanup errors also prevent reporting an order as complete.
+
+`demo.py` uses Python's standard-library `unittest.mock.patch` only to replace hardware endpoints and sensor readings. It then calls the real `main.main()`. Edit timings and order behavior in `main.py` once; demo runs those changes automatically. The real valve, motor, sensor setup, and cleanup code are exercised. Demo cannot prove wiring, available GPIO ownership, flow rate, or motor movement.
+
+Hardware mode keeps the existing Pi modules: `RPi.GPIO` for native GPIO/PWM, and `board`/`adafruit_aw9523` for the expander. No new third-party runtime dependency was added. The helpers use the Python standard library, which also runs on Raspberry Pi OS.

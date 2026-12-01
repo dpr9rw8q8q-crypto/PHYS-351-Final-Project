@@ -2,7 +2,7 @@
 
 from time import sleep
 
-from pins import Pin, expander
+from .pins import Pin, expander
 
 # BCM GPIO numbers or expander(0..15). RGB pins drive MOSFET gates.
 RGB_RED_PIN = 6

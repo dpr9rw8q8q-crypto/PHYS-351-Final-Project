@@ -6,7 +6,7 @@ Made with assistance from ChatGPT 6.1 Sol
 from dataclasses import dataclass
 from functools import lru_cache
 
-from assets.AW9523B import ADDRESS, ADDRESSES, AW9523B
+from .drivers.AW9523B import ADDRESS, ADDRESSES, AW9523B
 
 
 @dataclass(frozen=True)
@@ -58,11 +58,24 @@ class Pin:
             else:
                 self.io.switch_to_input()
         else:
-            self.gpio = gpio = pi_gpio()
-            if output:
-                gpio.setup(assignment, gpio.OUT, initial=int(bool(initial)))
-            else:
-                gpio.setup(assignment, gpio.IN)
+            try:
+                self.gpio = gpio = pi_gpio()
+                if output:
+                    gpio.setup(assignment, gpio.OUT, initial=int(bool(initial)))
+                else:
+                    gpio.setup(assignment, gpio.IN)
+            except Exception as error:
+                # lgpio.error inherits Exception directly, so main's RuntimeError
+                # handler would otherwise miss it. Keep the original traceback.
+                mode = "output" if output else "input"
+                hint = ""
+                if "busy" in str(error).lower():
+                    hint = (" This GPIO is already claimed. Close other hardware tests "
+                            "and check gpioinfo for a process or kernel driver using it. "
+                            "Do not force-release a pin used by the touchscreen.")
+                raise RuntimeError(
+                    f"Cannot configure BCM GPIO {assignment} as {mode}: {error}.{hint}"
+                ) from error
 
     def read(self):
         if isinstance(self.assignment, ExpanderPin):

@@ -59,6 +59,11 @@ def get_progress():
 class OrderRequestHandler(SimpleHTTPRequestHandler):
     results_lock = threading.Lock()
 
+    def log_request(self, code="-", size="-"):
+        # Progress polling is frequent. Keep the error log free of successful GETs.
+        if str(code).isdigit() and int(code) >= 400:
+            super().log_request(code, size)
+
     def do_GET(self):
         if self.path == "/api/progress":
             body = json.dumps(get_progress()).encode("utf-8")

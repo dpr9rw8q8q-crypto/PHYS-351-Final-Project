@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location('pi_launcher', ROOT/'pi_launcher.py')
+spec = importlib.util.spec_from_file_location('pi_launcher', ROOT/'tools/pi_launcher.py')
 launcher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(launcher)
 
@@ -33,13 +33,15 @@ def fake_project(folder):
     (folder/'JScratch/canvas.html').write_text('test')
     (folder/'main.py').write_text('')
     (folder/'website.py').write_text('')
-    (folder/'pi_launcher.py').write_text('import sys,json;print(json.dumps(sys.argv))')
+    (folder/'demo.py').write_text('')
+    (folder/'tools').mkdir()
+    (folder/'tools/pi_launcher.py').write_text('import sys,json;print(json.dumps(sys.argv))')
 
 
 class LauncherTests(unittest.TestCase):
     def test_shortcuts_find_project_and_choose_correct_script(self):
-        for desktop, target in [('Run Tea Maker.desktop','main.py'),('Run Website Only.desktop','website.py')]:
-            config, command = desktop_command(ROOT/desktop)
+        for desktop, target in [('Run Tea Maker.desktop','main.py'),('Run Website Only.desktop','website.py'),('Run Demo.desktop','demo.py')]:
+            config, command = desktop_command(ROOT/'shortcuts'/desktop)
             self.assertEqual(config['Desktop Entry']['Terminal'],'false')
             self.assertEqual(command[-1],target)
             compile(command[2],'<desktop launcher>','exec')
@@ -49,10 +51,10 @@ class LauncherTests(unittest.TestCase):
                     fake_project(project)
                     result = subprocess.run([sys.executable]+command[1:],env={**os.environ,'HOME':tmp},capture_output=True,text=True,timeout=10)
                     self.assertEqual(result.returncode,0,result.stderr)
-                    self.assertEqual(json.loads(result.stdout),[str(project/'pi_launcher.py'),target])
+                    self.assertEqual(json.loads(result.stdout),[str(project/'tools/pi_launcher.py'),target])
 
     def test_error_logs_shortcut_opens_cache_without_project_or_terminal(self):
-        config, command = desktop_command(ROOT/'Open Error Logs.desktop')
+        config, command = desktop_command(ROOT/'shortcuts/Open Error Logs.desktop')
         self.assertEqual(config['Desktop Entry']['Terminal'], 'false')
         self.assertEqual(command[:2], ['/usr/bin/python3', '-c'])
         with tempfile.TemporaryDirectory() as tmp:
@@ -72,6 +74,21 @@ class LauncherTests(unittest.TestCase):
             candidate.chmod(0o755)
             self.assertEqual(launcher.choose_python(project),sys.executable)
 
+    def test_helper_launches_demo_with_its_own_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            project = home/'project'
+            fake_project(project)
+            process = Mock()
+            process.wait.return_value = 0
+            with patch.object(launcher, '__file__', str(project/'tools/pi_launcher.py')), \
+                 patch.object(launcher.Path, 'home', return_value=home), \
+                 patch.object(launcher.sys, 'argv', ['pi_launcher.py', 'demo.py']), \
+                 patch.object(launcher.subprocess, 'Popen', return_value=process) as popen:
+                self.assertEqual(launcher.main(), 0)
+            self.assertEqual(popen.call_args.args[0][-1], str(project.resolve()/'demo.py'))
+            self.assertTrue((home/'.cache/bob-omb-tea/demo.log').is_file())
+
     def test_helper_launches_with_project_directory_and_log_without_terminal(self):
         with tempfile.TemporaryDirectory() as tmp:
             home=Path(tmp)
@@ -79,7 +96,7 @@ class LauncherTests(unittest.TestCase):
             fake_project(project)
             process=Mock()
             process.wait.return_value=0
-            with patch.object(launcher,'__file__',str(project/'pi_launcher.py')), \
+            with patch.object(launcher,'__file__',str(project/'tools/pi_launcher.py')), \
                  patch.object(launcher.Path,'home',return_value=home), \
                  patch.object(launcher.sys,'argv',['pi_launcher.py','main.py']), \
                  patch.object(launcher.subprocess,'Popen',return_value=process) as popen:

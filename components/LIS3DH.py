@@ -1,5 +1,5 @@
 import time
-from assets.LIS3DHMOD import LIS3DH as LIS3DHDriver
+from .drivers.LIS3DHMOD import LIS3DH as LIS3DHDriver
 
 # Accelerometer address on I2C.
 ADDRESS = 0x18

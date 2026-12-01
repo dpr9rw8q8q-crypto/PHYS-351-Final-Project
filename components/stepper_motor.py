@@ -1,4 +1,4 @@
-from pins import Pin, expander
+from .pins import Pin, expander
 from time import sleep
 
 # Use BCM numbers or expander(0..15). Prefer Pi pins for faster stepping.
