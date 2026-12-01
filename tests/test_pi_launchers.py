@@ -35,12 +35,13 @@ def fake_project(folder):
     (folder/'website.py').write_text('')
     (folder/'demo.py').write_text('')
     (folder/'tools').mkdir()
+    (folder/'tools/component_test.py').write_text('')
     (folder/'tools/pi_launcher.py').write_text('import sys,json;print(json.dumps(sys.argv))')
 
 
 class LauncherTests(unittest.TestCase):
     def test_shortcuts_find_project_and_choose_correct_script(self):
-        for desktop, target in [('Run Tea Maker.desktop','main.py'),('Run Website Only.desktop','website.py'),('Run Demo.desktop','demo.py')]:
+        for desktop, target in [('Run Tea Maker.desktop','main.py'),('Run Website Only.desktop','website.py'),('Run Demo.desktop','demo.py'),('comp test.desktop','tools/component_test.py'),('Comp Tools.desktop','tools/component_test.py')]:
             config, command = desktop_command(ROOT/'shortcuts'/desktop)
             self.assertEqual(config['Desktop Entry']['Terminal'],'false')
             self.assertEqual(command[-1],target)

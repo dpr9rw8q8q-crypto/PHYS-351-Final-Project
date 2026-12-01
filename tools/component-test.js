@@ -1,0 +1,110 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const catalog = {
+    valve:{title:'Solenoid valve',sub:'Water · syrup 1/2 · sugar',pins:{pin:21}},
+    dc:{title:'DC motor',sub:'PWM speed and timed run',pins:{pin:12}},
+    stepper:{title:'Stepper motor',sub:'Four coils + sleep',pins:{a1:4,a2:22,b1:13,b2:19,sleep:26}},
+    distance:{title:'Ultrasonic sensor',sub:'HC-SR04 live distance',pins:{trig:16,echo:27}},
+    rgb:{title:'RGB light / button',sub:'Color + switch input',pins:{red:6,green:16,blue:20,button:5}},
+    acceleration:{title:'Accelerometer',sub:'LIS3DH live X / Y / Z',pins:{}},
+    io:{title:'GPIO / AW9523',sub:'Digital output or input',pins:{pin:0}}
+};
+const labels={pin:'Control pin',a1:'Coil A1',a2:'Coil A2',b1:'Coil B1',b2:'Coil B2',sleep:'Sleep / enable',trig:'Trigger',echo:'Echo',red:'Red',green:'Green',blue:'Blue',button:'Button',seconds:'Test seconds (0.1–10)',duty:'Duty % (0–100)',frequency:'PWM Hz (1–1000)',steps:'Steps (1–1000)'};
+let choice=null, config={}, running=false, pending=false, latest='', edit=null, value='', fresh=true, uiError=false;
+function escapeText(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+for(const [key,item] of Object.entries(catalog)){
+    const button=document.createElement('button');
+    button.innerHTML=escapeText(item.title)+'<small>'+escapeText(item.sub)+'</small>';
+    button.onclick=()=>select(key);
+    $('menu').append(button);
+}
+function select(key){
+    if(running||pending)return;
+    choice=key;
+    config={component:key,seconds:3,duty:50,frequency:100,steps:200,address:24,color:'blue',direction:'cw',mode:'pulse',button:false,active_high:true,pins:{}};
+    for(const [name,number] of Object.entries(catalog[key].pins))config.pins[name]={type:key==='io'?'expander':'gpio',number,address:88};
+    $('menu').hidden=true; $('settings').hidden=false; $('back').hidden=false;
+    $('title').textContent=catalog[key].title; $('start').disabled=false;
+    $('status').textContent='Set pins, then Run Test.'; render();
+}
+function numeric(name,current,pin=false){return `<div class="field"><label>${labels[name]}</label><div class="row"><button type="button" class="number" data-number="${name}" data-pin="${pin}">${current}</button>${pin&&choice!=='distance'?`<button type="button" class="source" data-source="${name}">${config.pins[name].type==='gpio'?'BCM':'EXP'}</button>`:''}${pin&&config.pins[name].type==='expander'?`<button type="button" class="address" data-address="${name}">0x${config.pins[name].address.toString(16).toUpperCase()}</button>`:''}</div></div>`;}
+function options(name,values){return `<div class="option">${values.map(([key,title])=>`<button type="button" data-option="${name}" data-value="${key}" class="${String(config[name])===String(key)?'selected':''}">${title}</button>`).join('')}</div>`;}
+function render(){
+    let html='<div class="grid">';
+    for(const [name,pin] of Object.entries(config.pins)){
+        if(name==='button'&&!config.button)continue;
+        html+=numeric(name,pin.number,true);
+    }
+    html+=numeric('seconds',config.seconds);
+    if(choice==='dc')html+=numeric('duty',config.duty)+numeric('frequency',config.frequency);
+    if(choice==='stepper')html+=numeric('steps',config.steps);
+    html+='</div>';
+    if(choice==='stepper')html+=options('direction',[['cw','Clockwise'],['ccw','Counterclockwise']]);
+    if(choice==='rgb'){
+        html+=options('color',['red','green','blue','yellow','cyan','magenta','white'].map(x=>[x,x]));
+        html+=options('active_high',[[true,'Active HIGH'],[false,'Active LOW']]);
+        html+=`<label class="check"><input type="checkbox" id="use-button" ${config.button?'checked':''}>Read button too</label>`;
+    }
+    if(choice==='acceleration')html+='<p class="note">I²C uses BCM 2 (SDA) and BCM 3 (SCL). Choose the device address:</p>'+options('address',[[24,'0x18'],[25,'0x19']]);
+    if(choice==='io')html+=options('mode',[['pulse','Timed HIGH → LOW'],['read','Read input']]);
+    if(choice==='distance')html+='<p class="note">Native BCM pins only. Echo needs safe 3.3 V level shifting.</p>';
+    if(Object.values(config.pins).some(p=>p.type==='expander'))html+='<p class="note">EXP = AW9523 channel 0–15. Tap the address to change 0x58–0x5B. I²C uses BCM 2/3.</p>';
+    $('settings').innerHTML=html; $('settings').disabled=running||pending;
+    $('settings').querySelectorAll('[data-number]').forEach(button=>button.onclick=()=>openKeys(button.dataset.number,button.dataset.pin==='true'));
+    $('settings').querySelectorAll('[data-source]').forEach(button=>button.onclick=()=>{const p=config.pins[button.dataset.source];p.type=p.type==='gpio'?'expander':'gpio';if(p.number>15&&p.type==='expander')p.number=0;render();});
+    $('settings').querySelectorAll('[data-address]').forEach(button=>button.onclick=()=>{const p=config.pins[button.dataset.address];p.address=p.address===91?88:p.address+1;render();});
+    $('settings').querySelectorAll('[data-option]').forEach(button=>button.onclick=()=>{let v=button.dataset.value; if(v==='true'||v==='false')v=v==='true';if(button.dataset.option==='address')v=Number(v);config[button.dataset.option]=v;render();});
+    if($('use-button'))$('use-button').onchange=event=>{config.button=event.target.checked;render();};
+}
+function openKeys(name,pin){
+    if(running||pending)return;
+    edit={name,pin};value=String(pin?config.pins[name].number:config[name]);fresh=true;
+    $('key-title').textContent=labels[name]+(pin?(config.pins[name].type==='gpio'?' · BCM 0–27':' · EXP 0–15'):'');
+    $('key-value').textContent=value;$('keypad').hidden=false;
+}
+for(const key of ['1','2','3','4','5','6','7','8','9','Clear','0','⌫','.']){
+    const b=document.createElement('button');b.textContent=key;b.onclick=()=>{
+        if(key==='Clear'){value='';fresh=false;}
+        else if(key==='⌫'){value=value.slice(0,-1);fresh=false;}
+        else if(key==='.'){
+            if(edit.pin||['steps','frequency'].includes(edit.name))return;
+            if(fresh)value='';if(!value.includes('.'))value=(value||'0')+'.';fresh=false;
+        }else{if(fresh)value='';if(value.length<8)value+=key;fresh=false;}
+        $('key-value').textContent=value||'0';
+    };$('keys').append(b);
+}
+$('key-done').onclick=()=>{
+    if(!edit)return;
+    const n=Number(value); const max=edit.pin?(config.pins[edit.name].type==='gpio'?27:15):({seconds:10,duty:100,frequency:1000,steps:1000}[edit.name]);
+    const min=edit.pin||edit.name==='duty'?0:edit.name==='seconds'?.1:1;
+    if(value===''||!Number.isFinite(n)||n<min||n>max||((edit.pin||['steps','frequency'].includes(edit.name))&&!Number.isInteger(n))){$('key-value').textContent=`Use ${min}–${max}`;fresh=true;return;}
+    if(edit.pin)config.pins[edit.name].number=n;else config[edit.name]=n;
+    $('keypad').hidden=true;edit=null;render();
+};
+$('key-cancel').onclick=()=>{$('keypad').hidden=true;edit=null;};
+$('back').onclick=()=>{if(running||pending)return;choice=null;$('settings').hidden=true;$('menu').hidden=false;$('back').hidden=true;$('title').textContent='Component Test';$('start').disabled=true;};
+async function post(path,data={}){
+    const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+    if(r.status===204)return {};
+    const result=await r.json();if(!r.ok)throw new Error(result.error||'Request failed');return result;
+}
+function showError(error){uiError=true;$('status').textContent=error.message;latest=error.message;$('log-output').textContent=latest;}
+function update(state){
+    if(uiError&&!state.running&&!running)return;
+    uiError=false;
+    running=state.running;$('status').textContent=state.status;
+    $('start').disabled=running||pending||!choice;$('stop').disabled=!running;$('back').disabled=running||pending;$('settings').disabled=running||pending;
+    $('menu').querySelectorAll('button').forEach(button=>button.disabled=running||pending);
+    latest=state.output||'No test yet.';
+    const log=$('log-output'),nearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<50;
+    log.textContent=latest;if(nearBottom)log.scrollTop=log.scrollHeight;
+}
+$('start').onclick=async()=>{
+    if(!choice||running||pending)return;uiError=false;pending=true;$('start').disabled=true;$('settings').disabled=true;
+    try{update(await post('/api/test/start',config));}catch(error){showError(error);}finally{pending=false;$('start').disabled=running||!choice;$('settings').disabled=running;$('back').disabled=running;}
+};
+async function stop(){uiError=false;try{update(await post('/api/test/stop'));}catch(error){showError(error);}}
+$('stop').onclick=stop;$('log-stop').onclick=stop;
+$('details').onclick=()=>{$('log').hidden=false;$('log-output').textContent=latest||'No test yet.';};$('log-close').onclick=()=>{$('log').hidden=true;};
+$('quit').onclick=async()=>{try{await post('/api/quit');$('status').textContent='Closing…';}catch(error){showError(error);}};
+setInterval(async()=>{if(pending)return;try{const r=await fetch('/api/test/status',{cache:'no-store'});if(r.ok){const state=await r.json();if(state.running||running||state.output)update(state);}}catch(error){if(running)showError(new Error('Server disconnected. Check cached logs.'));}},500);

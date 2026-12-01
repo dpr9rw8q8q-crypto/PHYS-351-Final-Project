@@ -497,3 +497,31 @@ The browser opens fullscreen on the Pi, and the interface preserves its 480×320
 On the Pi's labwc Wayland desktop, `website.py` checks enabled outputs using `wlr-randr` when available. It prefers `OUTPUT` (currently `SPI-1`), then an enabled SPI/DSI/DPI panel, then the only enabled display. Its app-specific rule moves the window to that display, centers it, and makes it fullscreen. Existing labwc settings are backed up and other applications' rules are preserved. If output detection is unavailable, it uses `OUTPUT`; change that setting to your Pi panel's actual output name if needed. X11 continues to use Chromium kiosk mode on the desktop's chosen screen.
 
 These settings apply to main, demo, and website-only shortcuts because all use the same `website.py`. They control placement when the app starts; they do not install automatic startup at Pi boot.
+
+
+### Touchscreen component tester
+
+Copy `shortcuts/comp test.desktop` to the Pi desktop and allow launching if prompted. Keep the whole repository, including `tools/` and `components/`, together. The shortcut opens a fullscreen Chromium menu without a terminal. Close the tea-maker/demo first; the program shortcuts share a lock to prevent simultaneous hardware use.
+
+1. Choose **Solenoid valve**, **DC motor**, **Stepper motor**, **Ultrasonic sensor**, **RGB light / button**, **Accelerometer**, or **GPIO / AW9523**.
+2. Tap a number to open the on-screen keypad. Tap digits, then **Done**. No keyboard is required.
+3. **BCM** means a native Pi GPIO number (0–27), not a physical header position. Tap **BCM / EXP** to switch to an expander channel (0–15). Tap an expander address to cycle 0x58–0x5B. Ultrasonic signals require native GPIO. LIS3DH uses I²C on BCM 2/3 with address 0x18 or 0x19.
+4. Adjust duration (maximum 10 seconds), motor duty/frequency, step count/direction, RGB color, optional button, or digital input/output mode as appropriate.
+5. Press **Run Test**. **Details** shows readings, tracebacks, and cleanup messages. **Stop** interrupts the test and attempts output shutdown; **×** stops an active test and closes the tester.
+
+The solenoid test works for water, syrup 1, syrup 2, or sugar: choose that valve's actual signal pin. DC PWM requires a native GPIO; expander DC control accepts only 0% or 100%. The tester rejects duplicate pins and native BCM 2/3 assignments that would conflict with an expander used in the same test. Other processes, enabled peripherals, and touchscreen wiring can still reserve a GPIO.
+
+These are real component tests, with no automatic demo fallback. Use proper motor/valve drivers and external power; GPIO cannot power a coil directly. Existing GPIO/I²C libraries must be installed. Sensor values and electrical faults are shown on screen; a completed software test does not prove mechanical operation.
+
+Tester startup errors: `~/.cache/bob-omb-tea/component_test.log`. Last test output: `~/.cache/bob-omb-tea/component_test-last.log`. Both are in the folder opened by **Open Error Logs**.
+
+To open it manually from the repository root:
+
+```sh
+python3 tools/component_test.py
+```
+
+The menu is `tools/component-test.html` / `tools/component-test.js`, and the worker/controller is `tools/component_test.py`. Tests run in a separate Python process so Stop can interrupt timed output and execute the component's cleanup. RGB cleanup also handles partial setup so a later pin failure does not leave earlier channels configured.
+
+
+`shortcuts/Comp Tools.desktop` also opens the touchscreen component tester. Copy this shortcut to the Pi desktop and keep `tools/` inside the project.

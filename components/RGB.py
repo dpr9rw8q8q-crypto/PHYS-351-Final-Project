@@ -2,7 +2,7 @@
 
 from time import sleep
 
-from .pins import Pin, expander
+from .pins import Pin, expander, ExpanderPin
 
 # BCM GPIO numbers or expander(0..15). RGB pins drive MOSFET gates.
 RGB_RED_PIN = 6
@@ -13,6 +13,11 @@ RGB_ACTIVE_HIGH = True  # HIGH at the gate pulls the ring cathode LOW.
 
 
 class RGBLight:
+    def __init__(self):
+        self.channels = []
+        self.button = None
+        self.active_high = True
+
     COLORS = {
         "red": (1, 0, 0),
         "green": (0, 1, 0),
@@ -26,8 +31,9 @@ class RGBLight:
     def setup_pins(self, red=RGB_RED_PIN, green=RGB_GREEN_PIN, blue=RGB_BLUE_PIN,
                    active_high=RGB_ACTIVE_HIGH, *, button=BUTTON_PIN):
         self.active_high = active_high
-        self.channels = [Pin(pin, output=True, initial=not active_high)
-                         for pin in (red, green, blue)]
+        self.channels = []
+        for pin in (red, green, blue):
+            self.channels.append(Pin(pin, output=True, initial=not active_high))
         # Use an external 10 kΩ pull-up to 3.3 V on the switch input.
         self.button = Pin(button) if button is not None else None
 
@@ -60,11 +66,25 @@ class RGBLight:
             pin.write(not self.active_high)
 
     def close(self):
-        self.off()
+        first_error = None
         for pin in self.channels:
-            pin.close()
+            try:
+                pin.write(not self.active_high)
+            except Exception as error:
+                first_error = first_error or error
+            try:
+                # Active-low expander channels must remain HIGH (off).
+                if not isinstance(pin.assignment, ExpanderPin) or self.active_high:
+                    pin.close()
+            except Exception as error:
+                first_error = first_error or error
         if self.button is not None:
-            self.button.close()
+            try:
+                self.button.close()
+            except Exception as error:
+                first_error = first_error or error
+        if first_error is not None:
+            raise first_error
 
 
 

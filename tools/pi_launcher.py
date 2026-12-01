@@ -11,6 +11,7 @@ import sys
 import time
 
 
+
 def show_error(message):
     # These display a dialog or notification, never a terminal window.
     if shutil.which("zenity"):
@@ -57,7 +58,7 @@ def choose_python(project):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("script", choices=("main.py", "website.py", "demo.py"))
+    parser.add_argument("script", choices=("main.py", "website.py", "demo.py", "tools/component_test.py"))
     parser.add_argument("--check", action="store_true", help="print paths without running the project")
     args = parser.parse_args()
     project = Path(__file__).resolve().parents[1]
@@ -76,7 +77,7 @@ def main():
 
     state_dir = Path.home() / ".cache" / "bob-omb-tea"
     state_dir.mkdir(parents=True, exist_ok=True)
-    log_path = state_dir / (args.script[:-3] + ".log")
+    log_path = state_dir / (Path(args.script).stem + ".log")
     # All program shortcuts share a lock so they cannot both take port 8000.
     with (state_dir / "launcher.lock").open("a") as lock:
         try:

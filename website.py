@@ -282,14 +282,14 @@ def find_browser():
     raise RuntimeError("Install Chromium or Google Chrome to open the tea maker.")
 
 
-def website_start(on_order=None, stop_event=None, on_begin=None):
+def website_start(on_order=None, stop_event=None, on_begin=None, *, page="/JScratch/canvas.html", handler_class=OrderRequestHandler):
     if not (ROOT / "JScratch" / "canvas.html").is_file():
         raise RuntimeError("Keep website.py next to the JScratch folder.")
     stop_event = stop_event if stop_event is not None else threading.Event()
     browser = find_browser()
     on_mac = sys.platform == "darwin"
     env = os.environ.copy() if on_mac else desktop_environment()
-    handler = partial(OrderRequestHandler, directory=str(ROOT))
+    handler = partial(handler_class, directory=str(ROOT))
     with ThreadingHTTPServer((HOST, PORT), handler) as server:
         server.stop_event = stop_event
         server.runs_machine = on_order is not None
@@ -305,7 +305,6 @@ def website_start(on_order=None, stop_event=None, on_begin=None):
             except (OSError, RuntimeError, ET.ParseError, subprocess.SubprocessError) as error:
                 print("Optional touchscreen window rule skipped:", error, flush=True)
         profile = Path.home() / ".config" / APP_ID
-        page = "/JScratch/canvas.html"
         if not (ROOT / page.lstrip("/")).is_file():
             raise RuntimeError(f"Missing menu page: {page}")
         url = f"http://{HOST}:{PORT}{page}"
