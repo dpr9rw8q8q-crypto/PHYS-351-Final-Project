@@ -488,3 +488,12 @@ The log shows setup settings, success, and errors such as `Water valve setup fai
 `demo.py` uses Python's standard-library `unittest.mock.patch` only to replace hardware endpoints and sensor readings. It then calls the real `main.main()`. Edit timings and order behavior in `main.py` once; demo runs those changes automatically. The real valve, motor, sensor setup, and cleanup code are exercised. Demo cannot prove wiring, available GPIO ownership, flow rate, or motor movement.
 
 Hardware mode keeps the existing Pi modules: `RPi.GPIO` for native GPIO/PWM, and `board`/`adafruit_aw9523` for the expander. No new third-party runtime dependency was added. The helpers use the Python standard library, which also runs on Raspberry Pi OS.
+
+
+### Centering the Pi screen
+
+The browser opens fullscreen on the Pi, and the interface preserves its 480×320 (3:2) layout, centered horizontally and vertically. On screens with a different aspect ratio, black margins keep the complete interface visible. The top-right × remains available.
+
+On the Pi's labwc Wayland desktop, `website.py` checks enabled outputs using `wlr-randr` when available. It prefers `OUTPUT` (currently `SPI-1`), then an enabled SPI/DSI/DPI panel, then the only enabled display. Its app-specific rule moves the window to that display, centers it, and makes it fullscreen. Existing labwc settings are backed up and other applications' rules are preserved. If output detection is unavailable, it uses `OUTPUT`; change that setting to your Pi panel's actual output name if needed. X11 continues to use Chromium kiosk mode on the desktop's chosen screen.
+
+These settings apply to main, demo, and website-only shortcuts because all use the same `website.py`. They control placement when the app starts; they do not install automatic startup at Pi boot.

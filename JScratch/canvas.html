@@ -13,7 +13,8 @@
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}
 body{display:block;background:#000}
-#game-window{position:fixed;inset:0;width:100vw;height:100vh;overflow:hidden;background:#000}
+/* Keep the complete 480:320 layout centered, including during fullscreen startup. */
+#game-window{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(100vw,150vh);height:min(100vh,66.6666666667vw);overflow:hidden;background:#000}
 #game-canvas{touch-action:none;user-select:none;-webkit-user-select:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:100%;height:100%;display:block;image-rendering:pixelated;image-rendering:crisp-edges}
 #variable-monitor{display:none;
     position:fixed;

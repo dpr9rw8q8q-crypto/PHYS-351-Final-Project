@@ -207,7 +207,26 @@ def desktop_environment():
     return env
 
 
-def configure_touchscreen_window():
+def touchscreen_output(env):
+    """Prefer the configured Pi display, then an enabled SPI/DSI/DPI panel."""
+    try:
+        result = subprocess.run(["wlr-randr", "--json"], env=env,
+                                capture_output=True, text=True, check=True, timeout=3)
+        outputs = [item["name"] for item in json.loads(result.stdout)
+                   if isinstance(item, dict) and item.get("enabled") and isinstance(item.get("name"), str)]
+        if OUTPUT in outputs:
+            return OUTPUT
+        for name in outputs:
+            if name.startswith(("SPI-", "DSI-", "DPI-")):
+                return name
+        if len(outputs) == 1:
+            return outputs[0]
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
+        pass
+    return OUTPUT
+
+
+def configure_touchscreen_window(output=OUTPUT):
     """Add one labwc window rule, keeping touch calibration and other settings."""
     config_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     config = config_home / "labwc" / "rc.xml"
@@ -230,7 +249,8 @@ def configure_touchscreen_window():
             rules.remove(rule)
     rule = ET.SubElement(rules, "windowRule", identifier=APP_ID)
     ET.SubElement(rule, "action", name="UnsetFullscreen")
-    ET.SubElement(rule, "action", name="MoveToOutput", output=OUTPUT)
+    ET.SubElement(rule, "action", name="MoveToOutput", output=output)
+    ET.SubElement(rule, "action", name="AutoPlace", policy="center")
     ET.SubElement(rule, "action", name="SetFullscreen")
     temporary = config.with_name("rc.xml.tea-maker.tmp")
     tree.write(temporary, encoding="utf-8", xml_declaration=True)
@@ -277,9 +297,11 @@ def website_start(on_order=None, stop_event=None, on_begin=None):
         server.begin_callback = on_begin
         server.timeout = 0.2
         RESULTS.touch(exist_ok=True)
+        screen_output = OUTPUT
         if not on_mac and env.get("XDG_SESSION_TYPE") == "wayland":
             try:
-                configure_touchscreen_window()
+                screen_output = touchscreen_output(env)
+                configure_touchscreen_window(screen_output)
             except (OSError, RuntimeError, ET.ParseError, subprocess.SubprocessError) as error:
                 print("Optional touchscreen window rule skipped:", error, flush=True)
         profile = Path.home() / ".config" / APP_ID
@@ -298,12 +320,13 @@ def website_start(on_order=None, stop_event=None, on_begin=None):
         ]
         if not on_mac:
             command.insert(1, "--ozone-platform=" + ("wayland" if env.get("XDG_SESSION_TYPE") == "wayland" else "x11"))
+            command.insert(-1, "--new-window")
             command.insert(-1, "--kiosk")
         log_path = Path.home() / ".cache" / "tea-maker-browser.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)
         with log_path.open("a") as log:
             process = subprocess.Popen(command, env=env, stdout=log, stderr=log)
-        display = "JScratch canvas on Mac" if on_mac else f"fullscreen on {OUTPUT}"
+        display = "JScratch canvas on Mac" if on_mac else f"fullscreen on {screen_output}"
         print(f"Serving {url}\nOpening {display}. Browser log: {log_path}")
         try:
             while not stop_event.is_set():

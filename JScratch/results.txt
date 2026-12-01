@@ -1,1 +1,1 @@
-{"beverage": "water", "sugar": 50, "size": "medium"}
+{"beverage": "water", "sugar": 100, "size": "large"}
