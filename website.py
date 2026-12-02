@@ -24,6 +24,8 @@ PORT = 8000
 ROOT = Path(__file__).resolve().parent
 APP_ID = "tea-maker-kiosk"
 OUTPUT = "SPI-1"
+# Keep Chromium animation independent of a slow SPI output refresh clock.
+PI_FRAME_PACING = True
 RESULTS = ROOT / "JScratch" / "results.txt"
 
 
@@ -377,6 +379,8 @@ def website_start(on_order=None, stop_event=None, on_begin=None, *, page="/JScra
             command[-1] = "--app=" + url
             if on_mac:
                 command.insert(-1, "--start-maximized")
+        if not on_mac and PI_FRAME_PACING and page.split("?",1)[0] == "/JScratch/canvas.html":
+            command.insert(1, "--disable-frame-rate-limit")
         if not on_mac:
             command.insert(1, "--ozone-platform=" + ("wayland" if env.get("XDG_SESSION_TYPE") == "wayland" else "x11"))
             command.insert(-1, "--kiosk")

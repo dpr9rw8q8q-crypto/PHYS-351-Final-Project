@@ -71,7 +71,9 @@ class PiScreenTests(unittest.TestCase):
                 self.assertIn('--new-window',command)
                 self.assertNotIn('http://localhost:8000'+page,command)
                 self.assertIn('--user-data-dir='+str(Path(tmp)/'.config'/app_id),command)
-                if platform=='linux':self.assertIn('--kiosk',command)
+                if platform=='linux':
+                    self.assertIn('--kiosk',command)
+                    self.assertEqual('--disable-frame-rate-limit' in command,page=='/JScratch/canvas.html')
                 else:self.assertIn('--start-maximized',command)
 
     def test_hdmi_only_session_is_rejected(self):

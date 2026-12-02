@@ -46,7 +46,7 @@ async function teaOrderBridge() {
             teaSaving = false;
         }
     }
-    requestAnimationFrame(teaOrderBridge);
+    requestRuntimeFrame(teaOrderBridge);
 }
 async function pollTeaProgress() {
     try {
@@ -76,5 +76,5 @@ async function pollTeaProgress() {
         setTimeout(pollTeaProgress, 250);
     }
 }
-requestAnimationFrame(teaOrderBridge);
+requestRuntimeFrame(teaOrderBridge);
 pollTeaProgress();

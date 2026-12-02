@@ -28,6 +28,9 @@ def generate_report():
         with (folder/'gpio_report.log').open('w',encoding='utf-8') as output:
             subprocess.run([sys.executable,str(ROOT/'tools/gpio_report.py')],cwd=ROOT,
                            stdout=output,stderr=output,timeout=15)
+        with (folder/'display_report.log').open('w',encoding='utf-8') as output:
+            subprocess.run([sys.executable,str(ROOT/'tools/display_report.py')],cwd=ROOT,
+                           stdout=output,stderr=output,timeout=10)
     finally:REPORT_LOCK.release()
 
 

@@ -73,7 +73,7 @@
     });
     function pump() {
         const vars = ENGINE.variables;
-        if (vars["Intro playing"] && !vars["Intro ready"]) { queue.length = 0; requestAnimationFrame(pump); return; }
+        if (vars["Intro playing"] && !vars["Intro ready"]) { queue.length = 0; requestRuntimeFrame(pump); return; }
         if (phase === "idle" && queue.length && vars["Gesture done"] && !vars["Save requested"]) {
             active = queue.shift();
             vars["Press recorded"] = false; vars["Gesture done"] = false;
@@ -83,7 +83,7 @@
         } else if (phase === "release" && vars["Gesture done"]) {
             active = null; phase = "idle";
         }
-        requestAnimationFrame(pump);
+        requestRuntimeFrame(pump);
     }
-    requestAnimationFrame(pump);
+    requestRuntimeFrame(pump);
 })();

@@ -614,3 +614,31 @@ append `?quality=pi` or `?quality=high` to `/JScratch/canvas.html`.
 
 Run the rendering cache checks from the project folder with
 `node tests/test_jscratch_performance.cjs`.
+
+### Animation smooth on HDMI but slow on the SPI screen
+
+Pi mode now uses a bounded timer for JScratch simulation, drawing, pointer queues,
+and order transport, rather than waiting for the screen's requestAnimationFrame
+callbacks. The Pi ordering window also passes Chromium's
+`--disable-frame-rate-limit` switch to bypass browser compositor frame limiting.
+JScratch remains limited to 30 updates/second. This is a workaround for display
+frame pacing, not a guarantee of 30 physical screen refreshes per second.
+`PI_FRAME_PACING = False` in website.py disables the Chromium switch for comparison.
+Mac previews retain normal browser frame pacing.
+
+Close the running app fully and reopen it after updating; an already running
+Chromium window keeps its old launch flags. All main/demo/website shortcuts use
+this shared launcher.
+
+If it is still slow, choose **GPIO Report**, then **Error Logs**, and select
+`display_report.log`. This read-only report records display modes, drivers, SPI
+clock configuration and display-related boot settings. It does not alter them.
+You can also run `python3 tools/display_report.py` from the project folder.
+
+Pi mode shows a small diagnostic counter at the bottom left: `JS … fps` is how
+many engine frames JavaScript produces, and `draw … ms` is CPU time spent issuing
+the latest canvas draw. These are not measured LCD refresh rates or GPU timings.
+If JS is near 30 FPS while the screen visibly updates once per second, the
+remaining bottleneck is downstream of the JS frame loop (browser/compositor/
+driver/display). Add `?stats=0` to hide it, or remove the `showStats` setting in
+canvas.html after troubleshooting. Use `?quality=pi&stats=1` for a Mac comparison.

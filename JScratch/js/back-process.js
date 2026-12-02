@@ -18,6 +18,12 @@ canvas.style.userSelect=canvas.style.webkitUserSelect="none";
 canvas.addEventListener("wheel",event=>{if(event.ctrlKey)event.preventDefault();},{passive:false});
 canvas.addEventListener("touchmove",event=>{if(event.touches.length>1)event.preventDefault();},{passive:false});
 
+// SPI outputs can deliver requestAnimationFrame callbacks at their slow scanout
+// rate. Use one bounded timer for Pi animation instead of waiting for vsync.
+function requestRuntimeFrame(callback){
+    const fps=Number(canvas.dataset?.targetFps);
+    return fps>0?setTimeout(()=>callback(performance.now()),1000/fps):requestAnimationFrame(callback);
+}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const frame=c=>runtimeWait(0,c,true);
@@ -1020,7 +1026,7 @@ async function startRuntime(options={}){
     await loadCameraConfig();
     if(requestRun!==ENGINE.runId)return;
     stopRuntime();resetRuntime();ENGINE.running=true;ENGINE.clock=0;ENGINE.animationClock=0;ENGINE.animationEpoch++;ENGINE.executedBlocks=0;ENGINE.errors=[];ENGINE.lastBlock=null;ENGINE.lastTime=0;ENGINE.budgetStarted=performance.now();ENGINE.budgetBlocks=0;
-    if(ENGINE.loopHandle===null)ENGINE.loopHandle=requestAnimationFrame(gameLoop);
+    if(ENGINE.loopHandle===null)ENGINE.loopHandle=requestRuntimeFrame(gameLoop);
     window.dispatchEvent(new CustomEvent('mlgame-state',{detail:'running'}));return executeProgram(options.broadcast==null?null:String(options.broadcast));
 }
 function pauseRuntime(){if(ENGINE.running){ENGINE.paused=true;if(ENGINE.audioContext?.state==='running'){ENGINE.audioPaused=true;ENGINE.audioContext.suspend().catch(error=>console.warn('Could not pause audio:',error));}window.dispatchEvent(new CustomEvent('mlgame-state',{detail:'paused'}));}}
@@ -1045,7 +1051,7 @@ function gameLoop(timestamp){
     const targetFps=Number(canvas.dataset?.targetFps);
     const frameInterval=targetFps>0?1000/targetFps:0;
     if(frameInterval&&ENGINE.lastTime&&timestamp-ENGINE.lastTime<frameInterval-1){
-        if(ENGINE.running)ENGINE.loopHandle=requestAnimationFrame(gameLoop);
+        if(ENGINE.running)ENGINE.loopHandle=requestRuntimeFrame(gameLoop);
         return;
     }
     if(!ENGINE.lastTime)ENGINE.lastTime=timestamp;
@@ -1054,8 +1060,11 @@ function gameLoop(timestamp){
     ENGINE.deltaTime=ENGINE.running&&!ENGINE.paused?dt/1000:0;
     ENGINE.frameNumber++;ENGINE.budgetStarted=performance.now();ENGINE.budgetBlocks=0;
     for(const waiter of ENGINE.waiters){if(!contextActive(waiter.c)||(waiter.gate?(!ENGINE.paused||ENGINE.stepBudget>0):ENGINE.running&&!ENGINE.paused&&runtimeClock(waiter.c)>=waiter.deadline&&ENGINE.frameNumber>=waiter.frame)){ENGINE.waiters.delete(waiter);waiter.resolve();}}
-    if(timestamp-ENGINE.lastRender>=ENGINE.frameInterval){ENGINE.lastRender=timestamp;render();}
-    if(ENGINE.running)ENGINE.loopHandle=requestAnimationFrame(gameLoop);
+    if(timestamp-ENGINE.lastRender>=ENGINE.frameInterval){
+        ENGINE.lastRender=timestamp;const drawStarted=performance.now();render();
+        ENGINE.lastDrawMs=performance.now()-drawStarted;
+    }
+    if(ENGINE.running)ENGINE.loopHandle=requestRuntimeFrame(gameLoop);
 }
 
 /* EVENTS */
@@ -1072,7 +1081,7 @@ window.addEventListener("load",()=>{
     initAudio();
     runScripts();
     ENGINE.lastRender=performance.now();
-    if(ENGINE.loopHandle===null)ENGINE.loopHandle=requestAnimationFrame(gameLoop);
+    if(ENGINE.loopHandle===null)ENGINE.loopHandle=requestRuntimeFrame(gameLoop);
 });
 
 

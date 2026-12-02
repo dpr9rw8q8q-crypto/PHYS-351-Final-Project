@@ -35,7 +35,7 @@ if(label._uiSnapshot.width!==10)throw Error('Width update was lost');
 console.log('PASS: static UI caching, changed labels, live bindings, redefinition, sizing');
 const engineSource=readFileSync('JScratch/js/back-process.js','utf8');
 const gameLoop=engineSource.slice(engineSource.indexOf('function gameLoop(timestamp){'),engineSource.indexOf('/* EVENTS */',engineSource.indexOf('function gameLoop(timestamp){')));
-const loopContext=vm.createContext({performance,requestAnimationFrame:()=>1});
+const loopContext=vm.createContext({performance,requestAnimationFrame:()=>1,requestRuntimeFrame:()=>1});
 vm.runInContext(`
 const canvas={dataset:{targetFps:'30'}};
 const ENGINE={running:true,paused:false,lastTime:0,clock:0,animationClock:0,frameNumber:0,waiters:new Set(),lastRender:0,frameInterval:1000/60};
@@ -47,3 +47,17 @@ if(ENGINE.frameNumber!==3||renders!==3)throw Error('Pi frame limiter failed');
 if(Math.abs(ENGINE.clock-66.68)>0.01)throw Error('Limiter lost elapsed animation time');
 `,loopContext);
 console.log('PASS: Pi frame limiter skips simulation work and preserves elapsed time');
+
+const schedule=engineSource.slice(engineSource.indexOf('function requestRuntimeFrame('),engineSource.indexOf('const clamp='));
+vm.runInNewContext(`
+const canvas={dataset:{targetFps:'30'}};
+let timerCalls=0,rafCalls=0,received=0;
+const performance={now:()=>123};
+const setTimeout=(callback,delay)=>{timerCalls++;if(Math.abs(delay-1000/30)>0.01)throw Error('Unbounded timer');callback();return 5;};
+const requestAnimationFrame=()=>{rafCalls++;return 7;};
+${schedule}
+if(requestRuntimeFrame(time=>received=time)!==5||received!==123||timerCalls!==1||rafCalls!==0)throw Error('Pi still waits on vsync');
+canvas.dataset={};
+if(requestRuntimeFrame(()=>{})!==7||rafCalls!==1)throw Error('Desktop no longer uses vsync');
+`);
+console.log('PASS: Pi uses a bounded timer independently of vsync; desktop retains RAF');
