@@ -9,7 +9,7 @@ if __package__ in (None, ""):
 import time
 from .pins import Pin, require_pi
 
-# Code Works
+# Code Works 
 
 # Native BCM pins only: trigger and echo use short pulses.
 HCSR04_TRIG_PIN = 21
@@ -97,7 +97,7 @@ def main():
     try:
         sensor.setup_pins()
         val = sensor.read_distance()
-        print(f"Distance: {val} m")
+        print(f"Sensed Distance: {val} m")
     except KeyboardInterrupt:
         print("\nProgram ended.")
     finally:
@@ -106,3 +106,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+ 
