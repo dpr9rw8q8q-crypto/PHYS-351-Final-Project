@@ -26,7 +26,7 @@ class OneOrder(Queue):
 
 class MainTests(unittest.TestCase):
     def run_sequence(self, simulated=False, order=None, sensor_error=None,
-                     setup_failure=None, run_failure=None, interrupted=False, missing_echo=False, cleanup_failure=None):
+                     setup_failure=None, run_failure=None, interrupted=False, missing_echo=False, cleanup_failure=None, near_distance=.1):
         stages, events, devices = [], [], []
         callbacks = []
         order = order or {'beverage':'syrup2','sugar':50,'size':'large'}
@@ -79,7 +79,7 @@ class MainTests(unittest.TestCase):
                 if missing_echo:
                     return None
                 self.count = getattr(self, 'count', 0) + 1
-                return .8 if self.count == 1 else .1
+                return .8 if self.count == 1 else near_distance
             def close(self): pass
 
         expected_error = RuntimeError if sensor_error or missing_echo or setup_failure is not None or run_failure is not None or cleanup_failure is not None else KeyboardInterrupt
@@ -133,6 +133,12 @@ class MainTests(unittest.TestCase):
         self.assertTrue(all(settings.get('demo') for stage,_,settings in stages if stage != 'water' and stage != 'syrup2' and stage != 'sugar'))
         complete = next(args[0] for stage,args,_ in stages if stage == 'complete')
         self.assertIn('No drink was dispensed',complete)
+
+    def test_hand_at_twenty_or_fifty_cm_starts_order(self):
+        for meters in (.2,.5):
+            with self.subTest(meters=meters):
+                stages,*_ = self.run_sequence(near_distance=meters)
+                self.assertIn('complete',[stage[0] for stage in stages])
 
     def test_hardware_order_and_cleanup(self):
         stages,events,*_ = self.run_sequence()

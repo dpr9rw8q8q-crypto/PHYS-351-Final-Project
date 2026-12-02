@@ -157,13 +157,11 @@ class HCSR04:
             raise ValueError(f"Interval must be at least {MIN_INTERVAL} seconds.")
         print("Continuous distance test: lgpio kernel edge timestamps. Press Ctrl+C to stop.", flush=True)
         while True:
-            meters = self.read_distance()
-            if meters is None:
+            distance = self.read_distance()
+            if distance is None:
                 print(f"No valid echo: {self.last_error}", flush=True)
             else:
-                print(f"{meters:.3f} m | {meters*100:.1f} cm | "
-                      f"{meters*1000:.0f} mm | {meters*100/2.54:.1f} in | "
-                      f"echo {self.last_pulse*1_000_000:.0f} us", flush=True)
+                print(f"Distance: {distance:.3f} m ({distance*100:.1f} cm) | echo: {self.last_pulse*1_000_000:.0f} us", flush=True)
             time.sleep(interval)
 
     def close(self):
@@ -188,19 +186,11 @@ class HCSR04:
 
 # Test
 
-def main():
-    parser = argparse.ArgumentParser(description="Continuously test the HC-SR04 using BCM pins.")
-    parser.add_argument("--trig", type=int, default=HCSR04_TRIG_PIN)
-    parser.add_argument("--echo", type=int, default=HCSR04_ECHO_PIN)
-    parser.add_argument("--interval", type=float, default=INTERVAL)
-    args = parser.parse_args()
-    if not isfinite(args.interval) or args.interval < MIN_INTERVAL:
-        parser.error(f"--interval must be at least {MIN_INTERVAL} seconds")
+def main(trig=HCSR04_TRIG_PIN, echo=HCSR04_ECHO_PIN, interval=INTERVAL):
     sensor = HCSR04()
     try:
-        print(f"TRIG BCM {args.trig}, ECHO BCM {args.echo}", flush=True)
-        sensor.setup_pins(trig=args.trig, echo=args.echo)
-        sensor.test_continuously(interval=args.interval)
+        sensor.setup_pins(trig=trig, echo=echo)
+        sensor.test_continuously(interval=interval)
     except KeyboardInterrupt:
         print("\nProgram ended.")
     finally:
@@ -208,5 +198,13 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
- 
+    # Optional terminal settings; main() above stays sequential and simple.
+    parser = argparse.ArgumentParser(description="Continuously test the HC-SR04 using BCM pins.")
+    parser.add_argument("--trig", type=int, default=HCSR04_TRIG_PIN)
+    parser.add_argument("--echo", type=int, default=HCSR04_ECHO_PIN)
+    parser.add_argument("--interval", type=float, default=INTERVAL)
+    args = parser.parse_args()
+    if not isfinite(args.interval) or args.interval < MIN_INTERVAL:
+        parser.error(f"--interval must be at least {MIN_INTERVAL} seconds")
+    print(f"TRIG BCM {args.trig}, ECHO BCM {args.echo}", flush=True)
+    main(trig=args.trig, echo=args.echo, interval=args.interval)

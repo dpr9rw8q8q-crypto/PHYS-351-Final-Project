@@ -48,6 +48,8 @@ def main():
     STIR_SECONDS = 3.0
     STIR_STEPS = 200
     COMPLETE_SECONDS = 6  # How long to show "Order complete".
+    CUSTOMER_DISTANCE_M = 0.5  # Detect a hand within 50 cm; use 0.2 for 20 cm.
+    CUSTOMER_CLEAR_M = 0.65   # Must move beyond 65 cm before the next customer.
     SENSOR_TIMEOUT_SECONDS = 10  # Stop with an error after this long without valid echoes.
     IDLE_SECONDS = 3      # Minimum snowy idle time before detecting the next customer, to prevent accidental triggers.
 
@@ -103,12 +105,12 @@ def main():
                         raise OSError("Customer sensor returned no valid echoes for 10 seconds")
                     # After serving, require the previous customer to move away.
                     if waiting_for_departure:
-                        if distance_m is not None and distance_m > 0.65:
+                        if distance_m is not None and distance_m > CUSTOMER_CLEAR_M:
                             waiting_for_departure = False
                         time.sleep(0.1)
                         continue
                     # Checks when customer is within range.
-                    if distance_m is not None and 0 < distance_m <= 0.5:
+                    if distance_m is not None and 0 < distance_m <= CUSTOMER_DISTANCE_M:
                         print("Customer detected within range!")
                         break
                     time.sleep(0.1)

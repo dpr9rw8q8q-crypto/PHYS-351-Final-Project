@@ -51,7 +51,7 @@ class DistanceTests(unittest.TestCase):
         backend.gpio_write = write
 
     def test_actual_pulse_distance_survives_late_python_callbacks(self):
-        for meters in (.02, .05, .8, 2):
+        for meters in (.02, .05, .2, .5, .8, 2):
             with self.subTest(meters=meters):
                 clock=Clock();sensor,backend=self.configure(clock)
                 self.inject_pulse(sensor,backend,clock,2*meters/module.SOUND_SPEED)
@@ -132,7 +132,7 @@ class DistanceTests(unittest.TestCase):
     def test_cli_always_cleans_up_on_interrupt(self):
         with patch.object(module,'HCSR04') as cls, patch.object(sys,'argv',['HCSR04.py','--trig','17','--echo','27']),contextlib.redirect_stdout(io.StringIO()):
             cls.return_value.test_continuously.side_effect=KeyboardInterrupt
-            module.main()
+            module.main(trig=17,echo=27)
         cls.return_value.setup_pins.assert_called_once_with(trig=17,echo=27)
         cls.return_value.close.assert_called_once()
 
