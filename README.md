@@ -662,15 +662,29 @@ The test repeats every 0.5 seconds until Ctrl+C, then releases its GPIO pins.
 Use `--interval 0.2` to change the test interval (minimum 0.065 seconds).
 
 The reader uses a short 10-microsecond trigger and enforces at least 65 ms between
-triggers. `read_distance()` returns meters or None; `last_error` explains a failed
+triggers. Echo edges are captured with lgpio kernel event timestamps, not Python
+polling timestamps. Distance uses the difference between those nanosecond edge
+timestamps, even when the Python callbacks are delivered late. `read_distance()` returns meters or None; `last_error` explains a failed
 reading, and `last_pulse` holds the most recent completed echo pulse in seconds.
 `test_continuously()` prints distances and diagnostics after `setup_pins()`.
 Comp Test also prints the reason for invalid echoes.
 
-The working task1.py uses the same rising/falling-edge polling method, but uses
-BCM 17/27 and rejects pulses above 25 ms. Those are distinct from the standalone
+The working task1.py uses Python rising/falling-edge polling, BCM 17/27, and
+rejects pulses above 25 ms. The component now uses timestamped edge events instead. Those are distinct from the standalone
 component's and main.py's pin settings. task3.py tests the accelerometer.
-Linux polling can still miss very short pulses under load; run this standalone
-first. Test a flat target at 5–20 cm before testing near the HC-SR04's approximately
+Run the continuous test standalone first. It prints `lgpio kernel edge timestamps`
+to confirm you are running the updated code. Expected round-trip pulse widths
+are approximately 292 microseconds at 5 cm and 4665 microseconds at 80 cm.
+No distance offset or multiplier has been added. The physical wiring, target,
+and sensor still determine whether the received echo is valid. Test a flat target at 5–20 cm before testing near the HC-SR04's approximately
 2 cm minimum range. Standard 5 V HC-SR04 Echo outputs need a divider/level shifter
 before reaching a Pi GPIO input.
+
+
+The HC-SR04 driver opens its own lgpio handle and detects the header controller
+by its `pinctrl-rp1`/`pinctrl-bcm` label, rather than assuming gpiochip0 or gpiochip4.
+An explicitly set `RPI_LGPIO_CHIP` overrides this choice. It disables echo debounce,
+registers both edges before triggering, and closes only its own handle during
+cleanup. This requires `lgpio`, already a dependency of the Pi's `rpi-lgpio` setup;
+it is also listed explicitly in requirements-pi.txt. Demo uses an in-memory lgpio
+endpoint and never opens a real controller.

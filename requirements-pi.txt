@@ -1,6 +1,7 @@
 # Install inside a Pi-created virtual environment, not a copied Mac venv.
 # Do not install the original RPi.GPIO alongside rpi-lgpio.
 rpi-lgpio>=0.6
+lgpio  # Native timestamped ultrasonic echo edges; also used by rpi-lgpio.
 adafruit-blinka
 adafruit-circuitpython-aw9523
 smbus2

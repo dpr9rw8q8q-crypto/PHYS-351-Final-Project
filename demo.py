@@ -3,7 +3,7 @@ from itertools import cycle
 from unittest.mock import patch
 import main as controller
 from website import update_progress
-from tools.demo_hardware import DemoGPIO, DemoExpander
+from tools.demo_hardware import DemoGPIO, DemoExpander, DemoLGPIO
 
 
 def show_progress(stage, message, *args, **settings):
@@ -18,10 +18,13 @@ def main():
     # Only GPIO/I2C connections and sensor readings are replaced. No real outputs.
     gpio = DemoGPIO()
     expander_board = DemoExpander()
+    sensor_gpio = DemoLGPIO(gpio)
     print("DEMO: running main.py with simulated GPIO and I2C.", flush=True)
     with patch("components.pins.pi_gpio", return_value=gpio), \
          patch("components.DC_motor.pi_gpio", return_value=gpio), \
          patch("components.pins._board", return_value=expander_board), \
+         patch("components.HCSR04.import_module", return_value=sensor_gpio), \
+         patch("components.HCSR04.open_header_chip", side_effect=lambda lg: lg.gpiochip_open(0)), \
          patch("components.HCSR04.HCSR04.read_distance", side_effect=cycle((0.8, 0.1))), \
          patch.object(controller, "update_progress", side_effect=show_progress):
         controller.main()

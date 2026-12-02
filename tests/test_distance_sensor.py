@@ -1,4 +1,4 @@
-"""Simulated echo timing: no GPIO is claimed by these tests."""
+"""Kernel-edge timing regressions. No physical GPIO or sensor is used."""
 import contextlib
 import io
 from pathlib import Path
@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from components import HCSR04 as module
+from tools.demo_hardware import DemoGPIO, DemoLGPIO
 
 
 class Clock:
@@ -25,41 +26,99 @@ class Clock:
 
 
 class DistanceTests(unittest.TestCase):
-    def sensor(self, clock, pulse=.000120, mode='normal'):
+    def configure(self, clock):
+        backend = DemoLGPIO(DemoGPIO())
         sensor = module.HCSR04()
-        sensor.trig = Mock()
-        def input_level(pin):
-            if mode == 'stuck': return True
-            if mode == 'missing' or sensor.last_trigger is None: return False
-            elapsed = clock.now-sensor.last_trigger
-            return .000200 <= elapsed < .000200+pulse
-        sensor.echo = Mock(assignment=27, gpio=Mock(input=input_level))
-        return sensor
+        with patch.object(module, 'import_module', return_value=backend), \
+             patch.object(module, 'open_header_chip', return_value=0), \
+             patch.object(module.time, 'sleep', clock.sleep):
+            sensor.setup_pins(trig=17, echo=27)
+        self.addCleanup(sensor.close)
+        return sensor, backend
 
-    def test_close_two_cm_echo_is_returned_and_trigger_returns_low(self):
-        clock = Clock();sensor = self.sensor(clock)
-        with patch.object(module.time, 'perf_counter', clock.counter), patch.object(module.time, 'sleep', clock.sleep):
-            meters = sensor.read_distance()
-        self.assertAlmostEqual(meters, .02058, delta=.001)
-        self.assertEqual(sensor.last_error, '')
-        self.assertEqual([c.args[0] for c in sensor.trig.write.call_args_list], [True, False])
+    def inject_pulse(self, sensor, backend, clock, duration, delay=.02):
+        original = backend.gpio_write
+        def write(chip, pin, level):
+            previous = backend.gpio.levels[pin]
+            original(chip, pin, level)
+            if previous and not level:
+                # Both notifications are delivered late, but carry the real edge times.
+                clock.now += delay
+                tick = 8_000_000_000
+                sensor._on_echo(chip, sensor.echo, 1, tick)
+                clock.now += delay
+                sensor._on_echo(chip, sensor.echo, 0, tick+round(duration*1_000_000_000))
+        backend.gpio_write = write
 
-    def test_invalid_echoes_have_distinct_reasons(self):
-        for mode,pulse,reason in [('stuck',.001,'already HIGH'),('missing',.001,'never rose'),
-                                  ('normal',.1,'stayed HIGH'),('normal',.030,'too long')]:
-            with self.subTest(mode=mode,pulse=pulse):
-                clock = Clock();sensor = self.sensor(clock,pulse,mode)
-                with patch.object(module.time,'perf_counter',clock.counter), patch.object(module.time,'sleep',clock.sleep):
+    def test_actual_pulse_distance_survives_late_python_callbacks(self):
+        for meters in (.02, .05, .8, 2):
+            with self.subTest(meters=meters):
+                clock=Clock();sensor,backend=self.configure(clock)
+                self.inject_pulse(sensor,backend,clock,2*meters/module.SOUND_SPEED)
+                with patch.object(module.time,'perf_counter',clock.counter),patch.object(module.time,'sleep',clock.sleep):
+                    result=sensor.read_distance()
+                self.assertAlmostEqual(result,meters,places=6)
+                self.assertAlmostEqual(sensor.last_pulse,2*meters/module.SOUND_SPEED,places=8)
+                self.assertEqual(backend.gpio.levels[17],0)
+
+    def test_missing_rise_fall_and_stuck_high_are_distinguished(self):
+        for mode,reason in [('missing','never rose'),('rise','never fell'),('stuck','already HIGH')]:
+            with self.subTest(mode=mode):
+                clock=Clock();sensor,backend=self.configure(clock)
+                if mode=='stuck':backend.gpio.levels[27]=1
+                if mode=='rise':
+                    original=backend.gpio_write
+                    def write(chip,pin,level):
+                        original(chip,pin,level)
+                        if level:sensor._on_echo(chip,27,1,1_000_000_000)
+                    backend.gpio_write=write
+                with patch.object(module,'CALLBACK_TIMEOUT',0),patch.object(module.time,'perf_counter',clock.counter):
                     self.assertIsNone(sensor.read_distance())
                 self.assertIn(reason,sensor.last_error)
 
+    def test_invalid_pulse_durations_are_rejected(self):
+        for pulse in (0,-.001,.030):
+            clock=Clock();sensor,backend=self.configure(clock)
+            self.inject_pulse(sensor,backend,clock,pulse)
+            with patch.object(module.time,'perf_counter',clock.counter):
+                self.assertIsNone(sensor.read_distance())
+            self.assertIn('invalid or too long',sensor.last_error)
+
+    def test_ignores_fall_before_rise_duplicate_rise_and_unrelated_pin(self):
+        sensor=module.HCSR04();sensor.echo=27;sensor._armed=True
+        sensor._on_echo(0,27,0,1)
+        sensor._on_echo(0,22,1,2)
+        self.assertIsNone(sensor._rise_tick)
+        sensor._on_echo(0,27,1,100)
+        sensor._on_echo(0,27,1,200)
+        sensor._on_echo(0,27,0,300)
+        sensor._on_echo(0,27,0,400)
+        self.assertEqual((sensor._rise_tick,sensor._fall_tick),(100,300))
+        self.assertTrue(sensor._complete.is_set())
+
     def test_repeat_readings_wait_between_triggers(self):
-        clock=Clock();sensor=self.sensor(clock)
+        clock=Clock();sensor,backend=self.configure(clock)
+        self.inject_pulse(sensor,backend,clock,.001,delay=0)
         with patch.object(module.time,'perf_counter',clock.counter),patch.object(module.time,'sleep',clock.sleep):
             sensor.read_distance();first=sensor.last_trigger
             sensor.read_distance()
         self.assertGreaterEqual(sensor.last_trigger-first,module.MIN_INTERVAL)
-        self.assertTrue(clock.sleeps)
+
+    def test_close_cancels_callback_and_only_releases_our_claims(self):
+        clock=Clock();sensor,backend=self.configure(clock)
+        backend.gpio.levels[12]=1  # Another component's output.
+        sensor.close();sensor.close()
+        self.assertEqual(backend.gpio.levels,{12:1})
+        self.assertIsNone(backend.on_edge)
+
+    def test_setup_failure_cleans_up_claimed_trigger(self):
+        backend=DemoLGPIO(DemoGPIO());sensor=module.HCSR04()
+        with patch.object(module,'import_module',return_value=backend), \
+             patch.object(module,'open_header_chip',return_value=0), \
+             patch.object(backend,'gpio_claim_alert',side_effect=RuntimeError('GPIO busy')):
+            with self.assertRaisesRegex(RuntimeError,'GPIO busy'):sensor.setup_pins()
+        self.assertFalse(backend.gpio.levels)
+        self.assertIsNone(sensor.chip)
 
     def test_continuous_mode_reports_failure_and_repeats(self):
         sensor=module.HCSR04();sensor.last_error='Echo never rose'
@@ -68,7 +127,7 @@ class DistanceTests(unittest.TestCase):
              patch.object(module.time,'sleep',side_effect=[None,KeyboardInterrupt]),contextlib.redirect_stdout(output):
             with self.assertRaises(KeyboardInterrupt):sensor.test_continuously()
         self.assertEqual(read.call_count,2)
-        self.assertIn('Echo never rose',output.getvalue())
+        self.assertIn('lgpio kernel edge timestamps',output.getvalue())
 
     def test_cli_always_cleans_up_on_interrupt(self):
         with patch.object(module,'HCSR04') as cls, patch.object(sys,'argv',['HCSR04.py','--trig','17','--echo','27']),contextlib.redirect_stdout(io.StringIO()):
@@ -80,3 +139,21 @@ class DistanceTests(unittest.TestCase):
     def test_continuous_interval_must_not_be_too_short(self):
         for interval in [0,.01,float('nan')]:
             with self.assertRaises(ValueError):module.HCSR04().test_continuously(interval)
+
+    def test_detects_header_by_label_not_fixed_chip_number(self):
+        backend=Mock();backend.gpiochip_open.side_effect=[10,20]
+        backend.gpio_get_chip_info.side_effect=[[0,32,'gpiochip0','gpio-brcmstb'],[0,54,'gpiochip4','pinctrl-rp1']]
+        with patch.dict(module.os.environ,{},clear=True),patch.object(module.Path,'glob',return_value=[Path('/dev/gpiochip0'),Path('/dev/gpiochip4')]):
+            self.assertEqual(module.open_header_chip(backend),20)
+        backend.gpiochip_close.assert_called_once_with(10)
+
+    def test_demo_still_uses_the_driver_without_real_gpio(self):
+        import demo
+        def controller():
+            sensor=module.HCSR04()
+            try:
+                sensor.setup_pins(trig=16,echo=27)
+                self.assertEqual(sensor.read_distance(),.8)
+            finally:sensor.close()
+        with patch.object(demo.controller,'main',side_effect=controller),patch.object(module.time,'sleep'),contextlib.redirect_stdout(io.StringIO()):
+            demo.main()

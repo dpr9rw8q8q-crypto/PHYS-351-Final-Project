@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from tools import component_test as tester
-from tools.demo_hardware import DemoGPIO, DemoExpander
+from tools.demo_hardware import DemoGPIO, DemoExpander, DemoLGPIO
 
 
 def settings(kind, source='gpio'):
@@ -55,6 +55,8 @@ class ComponentTesterTests(unittest.TestCase):
                 stack.enter_context(patch('components.pins.pi_gpio',return_value=gpio))
                 stack.enter_context(patch('components.DC_motor.pi_gpio',return_value=gpio))
                 stack.enter_context(patch('components.pins._board',return_value=board))
+                stack.enter_context(patch('components.HCSR04.import_module',return_value=DemoLGPIO(gpio)))
+                stack.enter_context(patch('components.HCSR04.open_header_chip',return_value=0))
                 stack.enter_context(patch('components.HCSR04.HCSR04.read_distance',return_value=.25))
                 stack.enter_context(patch.dict(sys.modules,{'components.LIS3DH':types.SimpleNamespace(LIS3DH=lambda:acceleration)}))
                 stack.enter_context(patch('time.sleep'))

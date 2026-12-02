@@ -8,10 +8,14 @@ if __package__ in (None, ""):
 
 import argparse
 from math import isfinite
+from importlib import import_module
+import os
+from pathlib import Path
+import threading
 import time
-from .pins import Pin, require_pi
+from .pins import require_pi
 
-# Code Works 
+# Echo timing uses Linux edge timestamps, not Python polling times.
 
 # Native BCM pins only: trigger and echo use short pulses.
 HCSR04_ECHO_PIN = 20
@@ -19,70 +23,128 @@ HCSR04_TRIG_PIN = 21
 
 # Constants
 SOUND_SPEED = 343.0  # m/s at 20 degrees C
-TIMEOUT = 0.040
 MAX_PULSE = 0.025  # Same long-echo rejection as lab task1.py.
 INTERVAL = 0.5  # Keep above 0.060 seconds between readings.
 MIN_INTERVAL = 0.065
-TRIGGER_PULSE = 0.000010  # 10 microseconds; do not sleep through a close echo.
+TRIGGER_PULSE = 0.000010  # Minimum trigger HIGH time.
+CALLBACK_TIMEOUT = 0.12  # Delivery allowance; pulse validity still uses MAX_PULSE.
+
+
+def open_header_chip(lgpio):
+    """Find the header controller by label; Pi 5 chip numbers vary by OS."""
+    override = os.environ.get("RPI_LGPIO_CHIP")
+    if override is not None:
+        return lgpio.gpiochip_open(int(override))
+    for path in sorted(Path("/dev").glob("gpiochip*")):
+        chip = lgpio.gpiochip_open(int(path.name.removeprefix("gpiochip")))
+        try:
+            info = lgpio.gpio_get_chip_info(chip)
+            label = info[3]
+            if isinstance(label, bytes):
+                label = label.decode()
+            if label.startswith(("pinctrl-rp1", "pinctrl-bcm")):
+                return chip
+        except BaseException:
+            lgpio.gpiochip_close(chip)
+            raise
+        lgpio.gpiochip_close(chip)
+    raise RuntimeError("Header GPIO controller not found. Check gpioinfo and RPI_LGPIO_CHIP.")
 
 
 class HCSR04:
     def __init__(self):
-        # Pins are configured separately before using the component.
         self.last_error = ""
         self.last_pulse = None
         self.last_trigger = None
+        self.lgpio = None
+        self.chip = None
+        self.callback = None
+        self.trig = None
+        self.echo = None
+        self.trigger_claimed = False
+        self.echo_claimed = False
+        self._lock = threading.Lock()
+        self._complete = threading.Event()
+        self._armed = False
+        self._rise_tick = None
+        self._fall_tick = None
 
     def setup_pins(self, trig=HCSR04_TRIG_PIN, echo=HCSR04_ECHO_PIN):
         require_pi(trig, "HC-SR04 trigger")
         require_pi(echo, "HC-SR04 echo")
         if trig == echo:
             raise ValueError("Trigger and echo must use different BCM pins.")
-        self.trig = Pin(trig, output=True)
-        self.echo = Pin(echo)
-        time.sleep(0.1)
+        if self.chip is not None:
+            raise RuntimeError("Sensor is already configured; close it before reconfiguring.")
+        try:
+            self.lgpio = import_module("lgpio")
+            self.chip = open_header_chip(self.lgpio)
+            self.trig, self.echo = trig, echo
+            self.lgpio.gpio_claim_output(self.chip, trig, 0)
+            self.trigger_claimed = True
+            self.lgpio.gpio_claim_alert(self.chip, echo, self.lgpio.BOTH_EDGES)
+            self.echo_claimed = True
+            # Debouncing would distort or discard short ultrasonic pulses.
+            self.lgpio.gpio_set_debounce_micros(self.chip, echo, 0)
+            self.callback = self.lgpio.callback(self.chip, echo, self.lgpio.BOTH_EDGES, self._on_echo)
+            self.last_trigger = None
+            time.sleep(0.1)
+        except Exception as error:
+            try:
+                self.close()
+            finally:
+                raise RuntimeError(f"HC-SR04 setup failed (TRIG BCM {trig}, ECHO BCM {echo}): {error}") from error
+
+    def _on_echo(self, chip, gpio, level, tick):
+        """tick is the kernel event timestamp in nanoseconds, not callback time."""
+        with self._lock:
+            if not self._armed or gpio != self.echo:
+                return
+            if level == 1 and self._rise_tick is None:
+                self._rise_tick = tick
+            elif level == 0 and self._rise_tick is not None and self._fall_tick is None:
+                self._fall_tick = tick
+                self._complete.set()
 
     def read_distance(self):
-        """Return meters, or None; last_error explains an invalid echo."""
-        if not hasattr(self, "echo") or not hasattr(self, "trig"):
+        """Return meters from kernel-timestamped edges; None explains last_error."""
+        if self.chip is None or self.callback is None:
             raise RuntimeError("Call setup_pins before reading distance.")
         self.last_error = ""
         self.last_pulse = None
-        # Prevent repeated calls from retriggering the previous measurement.
         if self.last_trigger is not None:
             remaining = MIN_INTERVAL - (time.perf_counter() - self.last_trigger)
             if remaining > 0:
                 time.sleep(remaining)
-
-        # Like task1.py, poll native GPIO directly to reduce short-pulse overhead.
-        gpio = self.echo.gpio
-        echo_pin = self.echo.assignment
-        if gpio.input(echo_pin):
+        if self.lgpio.gpio_read(self.chip, self.echo):
             self.last_error = "Echo already HIGH before trigger (busy or stuck)."
             return None
-
-        self.trig.write(True)
+        with self._lock:
+            self._rise_tick = self._fall_tick = None
+            self._complete.clear()
+            self._armed = True
         try:
-            self.last_trigger = time.perf_counter()
-            pulse_end = self.last_trigger + TRIGGER_PULSE
-            # A very short busy wait avoids Linux sleep overshooting the pulse.
-            while time.perf_counter() < pulse_end:
-                pass
+            self.lgpio.gpio_write(self.chip, self.trig, 1)
+            try:
+                self.last_trigger = time.perf_counter()
+                pulse_end = self.last_trigger + TRIGGER_PULSE
+                while time.perf_counter() < pulse_end:
+                    pass
+            finally:
+                self.lgpio.gpio_write(self.chip, self.trig, 0)
+            # Python may wake late; the kernel timestamps still measure the full echo.
+            self._complete.wait(CALLBACK_TIMEOUT)
         finally:
-            self.trig.write(False)
-
-        deadline = time.perf_counter() + TIMEOUT
-        while not gpio.input(echo_pin):
-            if time.perf_counter() > deadline:
-                self.last_error = "Echo never rose: no return pulse detected."
-                return None
-        start = time.perf_counter()
-
-        while gpio.input(echo_pin):
-            if time.perf_counter() - start > TIMEOUT:
-                self.last_error = "Echo stayed HIGH beyond the timeout."
-                return None
-        duration = time.perf_counter() - start
+            with self._lock:
+                self._armed = False
+                rise, fall = self._rise_tick, self._fall_tick
+        if rise is None:
+            self.last_error = "Echo never rose: no return edge received."
+            return None
+        if fall is None:
+            self.last_error = "Echo never fell: no falling edge received."
+            return None
+        duration = (fall - rise) / 1_000_000_000
         self.last_pulse = duration
         if duration <= 0 or duration > MAX_PULSE:
             self.last_error = "Echo pulse length is invalid or too long (no target)."
@@ -93,7 +155,7 @@ class HCSR04:
         """Print readings until Ctrl+C. Configure pins before calling this."""
         if not isfinite(interval) or interval < MIN_INTERVAL:
             raise ValueError(f"Interval must be at least {MIN_INTERVAL} seconds.")
-        print("Continuous distance test. Press Ctrl+C to stop.", flush=True)
+        print("Continuous distance test: lgpio kernel edge timestamps. Press Ctrl+C to stop.", flush=True)
         while True:
             meters = self.read_distance()
             if meters is None:
@@ -105,18 +167,22 @@ class HCSR04:
             time.sleep(interval)
 
     def close(self):
+        with self._lock:
+            self._armed = False
         try:
-            if hasattr(self, "trig"):
-                try:
-                    self.trig.write(False)
-                finally:
-                    self.trig.close()
+            if self.callback is not None:
+                callback, self.callback = self.callback, None
+                callback.cancel()
         finally:
-            if hasattr(self, "echo"):
-                self.echo.close()
-
-
-
+            if self.chip is not None:
+                chip, self.chip = self.chip, None
+                try:
+                    if self.trigger_claimed:
+                        self.lgpio.gpio_write(chip, self.trig, 0)
+                finally:
+                    # Closing our own handle releases only this sensor's claims.
+                    self.lgpio.gpiochip_close(chip)
+                    self.trigger_claimed = self.echo_claimed = False
 
 
 

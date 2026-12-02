@@ -65,3 +65,44 @@ class DemoExpander:
         if number not in self.pins:
             self.pins[number] = DemoPin()
         return self.pins[number]
+
+
+class DemoLGPIO:
+    """Sensor GPIO endpoint; demo.py supplies the simulated distances."""
+    BOTH_EDGES = 3
+
+    def __init__(self, gpio):
+        self.gpio = gpio
+        self.claimed = set()
+
+    def gpiochip_open(self, number):
+        return 0
+
+    def gpio_claim_output(self, chip, pin, level=0):
+        self.claimed.add(pin)
+        self.gpio.setup(pin, self.gpio.OUT, initial=level)
+
+    def gpio_claim_alert(self, chip, pin, edges):
+        self.claimed.add(pin)
+        self.gpio.setup(pin, self.gpio.IN)
+
+    def gpio_set_debounce_micros(self, chip, pin, micros):
+        pass
+
+    def callback(self, chip, pin, edges, function):
+        self.on_edge = function
+        return self
+
+    def cancel(self):
+        self.on_edge = None
+
+    def gpio_read(self, chip, pin):
+        return self.gpio.input(pin)
+
+    def gpio_write(self, chip, pin, level):
+        self.gpio.output(pin, level)
+
+    def gpiochip_close(self, chip):
+        for pin in self.claimed:
+            self.gpio.cleanup(pin)
+        self.claimed.clear()
