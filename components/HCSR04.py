@@ -12,13 +12,13 @@ from .pins import Pin, require_pi
 # Code Works 
 
 # Native BCM pins only: trigger and echo use short pulses.
-HCSR04_TRIG_PIN = 21
 HCSR04_ECHO_PIN = 20
+HCSR04_TRIG_PIN = 21
 
 # Constants
 SOUND_SPEED = 343.0  # m/s at 20 degrees C
 TIMEOUT = 0.040
-MAX_PULSE = 0.025
+MAX_PULSE = 0.05
 INTERVAL = 0.5  # Keep above 0.060 seconds between readings.
 
 
