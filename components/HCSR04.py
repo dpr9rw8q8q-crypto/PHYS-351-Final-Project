@@ -96,7 +96,8 @@ def main():
     sensor = HCSR04()
     try:
         sensor.setup_pins()
-        sensor.read_distance()
+        val = sensor.read_distance()
+        print(f"Distance: {val:.2f} m")
     except KeyboardInterrupt:
         print("\nProgram ended.")
     finally:
