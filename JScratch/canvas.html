@@ -59,7 +59,8 @@ const teaCanvas = document.getElementById("game-canvas");
 if (teaPiMode) {
     teaCanvas.dataset.renderScale = "1";
     teaCanvas.dataset.maxPixelRatio = "1";
-    teaCanvas.dataset.targetFps = "30";
+    // Animation target; change to 30 here if you prefer lower CPU use.
+    teaCanvas.dataset.targetFps = "60";
     teaCanvas.dataset.cacheSvg = "true";
     teaCanvas.dataset.showStats = "true";
 }

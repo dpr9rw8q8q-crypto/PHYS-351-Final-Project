@@ -1060,7 +1060,10 @@ function gameLoop(timestamp){
     ENGINE.deltaTime=ENGINE.running&&!ENGINE.paused?dt/1000:0;
     ENGINE.frameNumber++;ENGINE.budgetStarted=performance.now();ENGINE.budgetBlocks=0;
     for(const waiter of ENGINE.waiters){if(!contextActive(waiter.c)||(waiter.gate?(!ENGINE.paused||ENGINE.stepBudget>0):ENGINE.running&&!ENGINE.paused&&runtimeClock(waiter.c)>=waiter.deadline&&ENGINE.frameNumber>=waiter.frame)){ENGINE.waiters.delete(waiter);waiter.resolve();}}
-    if(timestamp-ENGINE.lastRender>=ENGINE.frameInterval){
+    // Timers round fractional milliseconds; allow the same 1 ms tolerance as
+    // simulation so a 16 ms callback does not accidentally halve 60 FPS.
+    const renderInterval=frameInterval?Math.min(ENGINE.frameInterval,frameInterval)-1:ENGINE.frameInterval;
+    if(timestamp-ENGINE.lastRender>=renderInterval){
         ENGINE.lastRender=timestamp;const drawStarted=performance.now();render();
         ENGINE.lastDrawMs=performance.now()-drawStarted;
     }

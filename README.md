@@ -606,7 +606,7 @@ Comp Test accepts **0.1 through 99 seconds**, both in the keypad and in the work
 ### Pi animation performance
 
 JScratch automatically uses a lighter rendering mode on Linux/Pi: native screen
-resolution, a 30 FPS simulation limit, and cached static SVG artwork. Mac previews
+resolution, a 60 FPS simulation target, and cached static SVG artwork. Mac previews
 keep the detailed 2x canvas. The layout, text positions, snow, and controls are the
 same. Static UI labels are cached; live progress text and values still update.
 Restart the website after updating the JScratch files. For a browser comparison,
@@ -621,8 +621,8 @@ Pi mode now uses a bounded timer for JScratch simulation, drawing, pointer queue
 and order transport, rather than waiting for the screen's requestAnimationFrame
 callbacks. The Pi ordering window also passes Chromium's
 `--disable-frame-rate-limit` switch to bypass browser compositor frame limiting.
-JScratch remains limited to 30 updates/second. This is a workaround for display
-frame pacing, not a guarantee of 30 physical screen refreshes per second.
+JScratch remains limited to 60 updates/second. This is a workaround for display
+frame pacing, not a guarantee of 60 physical screen refreshes per second.
 `PI_FRAME_PACING = False` in website.py disables the Chromium switch for comparison.
 Mac previews retain normal browser frame pacing.
 
@@ -638,7 +638,7 @@ You can also run `python3 tools/display_report.py` from the project folder.
 Pi mode shows a small diagnostic counter at the bottom left: `JS … fps` is how
 many engine frames JavaScript produces, and `draw … ms` is CPU time spent issuing
 the latest canvas draw. These are not measured LCD refresh rates or GPU timings.
-If JS is near 30 FPS while the screen visibly updates once per second, the
+If JS is near 60 FPS while the screen visibly updates once per second, the
 remaining bottleneck is downstream of the JS frame loop (browser/compositor/
 driver/display). Add `?stats=0` to hide it, or remove the `showStats` setting in
 canvas.html after troubleshooting. Use `?quality=pi&stats=1` for a Mac comparison.
