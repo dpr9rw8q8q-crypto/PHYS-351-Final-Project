@@ -642,3 +642,35 @@ If JS is near 60 FPS while the screen visibly updates once per second, the
 remaining bottleneck is downstream of the JS frame loop (browser/compositor/
 driver/display). Add `?stats=0` to hide it, or remove the `showStats` setting in
 canvas.html after troubleshooting. Use `?quality=pi&stats=1` for a Mac comparison.
+
+### Continuous ultrasonic sensor test
+
+Close Tea Maker and other component tests first so only one process owns the
+sensor pins. From the project folder, run the wiring configuration you use:
+
+```bash
+# Working lab task1.py wiring:
+python3 components/HCSR04.py --trig 17 --echo 27
+
+# Current main.py wiring:
+python3 components/HCSR04.py --trig 16 --echo 27
+```
+
+Numbers are BCM GPIO numbers, not header positions. Without arguments the test
+uses `HCSR04_TRIG_PIN` and `HCSR04_ECHO_PIN` at the top of components/HCSR04.py.
+The test repeats every 0.5 seconds until Ctrl+C, then releases its GPIO pins.
+Use `--interval 0.2` to change the test interval (minimum 0.065 seconds).
+
+The reader uses a short 10-microsecond trigger and enforces at least 65 ms between
+triggers. `read_distance()` returns meters or None; `last_error` explains a failed
+reading, and `last_pulse` holds the most recent completed echo pulse in seconds.
+`test_continuously()` prints distances and diagnostics after `setup_pins()`.
+Comp Test also prints the reason for invalid echoes.
+
+The working task1.py uses the same rising/falling-edge polling method, but uses
+BCM 17/27 and rejects pulses above 25 ms. Those are distinct from the standalone
+component's and main.py's pin settings. task3.py tests the accelerometer.
+Linux polling can still miss very short pulses under load; run this standalone
+first. Test a flat target at 5–20 cm before testing near the HC-SR04's approximately
+2 cm minimum range. Standard 5 V HC-SR04 Echo outputs need a divider/level shifter
+before reaching a Pi GPIO input.

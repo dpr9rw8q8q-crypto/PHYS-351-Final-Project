@@ -21,8 +21,8 @@ def main():
     # 1. Settings. Replace placeholder pins and calibrate the valve-open times.
     # GPIO Pins
     # Ultrasonic Sensor
-    SENSOR_TRIG_PIN = 16
-    SENSOR_ECHO_PIN = 27
+    SENSOR_ECHO_PIN = 20
+    SENSOR_TRIG_PIN = 21
     # DC Motor
     DC_MOTOR_PIN = 12
     # Stepper Motor

@@ -110,7 +110,7 @@ def run_test(data):
             while time.monotonic()<deadline:
                 distance = device.read_distance()
                 valid = valid or distance is not None
-                print('No echo' if distance is None else f'Distance: {distance*100:.1f} cm',flush=True)
+                print(f'No echo: {device.last_error}' if distance is None else f'Distance: {distance*100:.1f} cm',flush=True)
                 time.sleep(.15)
             if not valid:
                 raise RuntimeError('No valid echo. Check trigger/echo, wiring, and power.')
