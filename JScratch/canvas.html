@@ -33,9 +33,9 @@ body{display:block;background:#000}
     white-space:pre;
 }
 /* Outside the canvas so every scene keeps the exit control visible. */
-#quit-program{position:fixed;top:max(4px,env(safe-area-inset-top));right:max(4px,env(safe-area-inset-right));z-index:2147483647;width:28px;height:28px;padding:0;border:1px solid #ffffff65;border-radius:50%;background:#15352ee8;color:#fff4df;font:24px/24px sans-serif;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-#quit-program:hover,#quit-program:active{background:#9c3039}
-#quit-program:focus-visible{outline:2px solid #ffdf90;outline-offset:2px}
+#quit-program{appearance:none;-webkit-appearance:none;position:fixed;top:max(16px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));z-index:2147483647;width:32px;height:32px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;color:#fff4df;font:28px/32px sans-serif;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#quit-program:hover,#quit-program:active{background:transparent;color:#ffd88f}
+#quit-program:focus-visible{outline:none;text-shadow:0 0 8px #ffd88f}
 #quit-program:disabled{opacity:.7;cursor:wait}
 </style>
 </head>
