@@ -33,3 +33,17 @@ label.width=10;label.prepareFrame();
 if(label._uiSnapshot.width!==10)throw Error('Width update was lost');
 `,context);
 console.log('PASS: static UI caching, changed labels, live bindings, redefinition, sizing');
+const engineSource=readFileSync('JScratch/js/back-process.js','utf8');
+const gameLoop=engineSource.slice(engineSource.indexOf('function gameLoop(timestamp){'),engineSource.indexOf('/* EVENTS */',engineSource.indexOf('function gameLoop(timestamp){')));
+const loopContext=vm.createContext({performance,requestAnimationFrame:()=>1});
+vm.runInContext(`
+const canvas={dataset:{targetFps:'30'}};
+const ENGINE={running:true,paused:false,lastTime:0,clock:0,animationClock:0,frameNumber:0,waiters:new Set(),lastRender:0,frameInterval:1000/60};
+let renders=0;
+const render=()=>renders++;
+${gameLoop}
+gameLoop(100);gameLoop(116);gameLoop(133.34);gameLoop(150);gameLoop(166.68);
+if(ENGINE.frameNumber!==3||renders!==3)throw Error('Pi frame limiter failed');
+if(Math.abs(ENGINE.clock-66.68)>0.01)throw Error('Limiter lost elapsed animation time');
+`,loopContext);
+console.log('PASS: Pi frame limiter skips simulation work and preserves elapsed time');
