@@ -332,7 +332,7 @@ def find_browser():
     raise RuntimeError("Install Chromium or Google Chrome to open the tea maker.")
 
 
-def website_start(on_order=None, stop_event=None, on_begin=None, *, page="/JScratch/canvas.html", handler_class=OrderRequestHandler, app_mode=False, app_id=None):
+def website_start(on_order=None, stop_event=None, on_begin=None, *, page="/JScratch/canvas.html", handler_class=OrderRequestHandler, app_mode=True, app_id=None):
     if not (ROOT / "JScratch" / "canvas.html").is_file():
         raise RuntimeError("Keep website.py next to the JScratch folder.")
     stop_event = stop_event if stop_event is not None else threading.Event()
@@ -372,13 +372,13 @@ def website_start(on_order=None, stop_event=None, on_begin=None, *, page="/JScra
             "--disable-session-crashed-bubble",
             url,
         ]
+        command.insert(-1, "--new-window")
         if app_mode:
             command[-1] = "--app=" + url
             if on_mac:
                 command.insert(-1, "--start-maximized")
         if not on_mac:
             command.insert(1, "--ozone-platform=" + ("wayland" if env.get("XDG_SESSION_TYPE") == "wayland" else "x11"))
-            command.insert(-1, "--new-window")
             command.insert(-1, "--kiosk")
             if x11_geometry is not None:
                 x,y,width,height = x11_geometry

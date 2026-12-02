@@ -44,8 +44,14 @@ class PiScreenTests(unittest.TestCase):
             self.assertEqual(rule[2].get('policy'),'center')
             self.assertEqual(config.with_name('rc.xml.before-tea-maker').read_text(),original)
 
-    def test_component_test_uses_headerless_app_mode_and_its_own_profile(self):
-        for platform,env in [('darwin',{}),('linux',{'XDG_SESSION_TYPE':'x11'})]:
+    def test_default_launcher_is_headerless_for_every_shortcut_page(self):
+        cases = [(platform,env,page,app_id)
+                 for platform,env in [('darwin',{}),('linux',{'XDG_SESSION_TYPE':'x11'})]
+                 for page,app_id in [('/JScratch/canvas.html',website.APP_ID),
+                                     ('/tools/app-menu.html','tea-app-menu'),
+                                     ('/tools/component-test.html','tea-component-test'),
+                                     ('/tools/log-viewer.html','tea-log-viewer')]]
+        for platform,env,page,app_id in cases:
             with self.subTest(platform=platform),tempfile.TemporaryDirectory() as tmp:
                 stop=threading.Event();stop.set()
                 process=Mock();process.poll.return_value=None
@@ -59,11 +65,12 @@ class PiScreenTests(unittest.TestCase):
                      patch.object(website,'RESULTS',Mock()), \
                      patch.object(website,'ThreadingHTTPServer'), \
                      patch.object(website.subprocess,'Popen',return_value=process) as popen:
-                    website.website_start(page='/tools/component-test.html',stop_event=stop,
-                                          app_mode=True,app_id='tea-component-test')
+                    website.website_start(page=page,stop_event=stop,app_id=app_id)
                 command=popen.call_args.args[0]
-                self.assertIn('--app=http://localhost:8000/tools/component-test.html',command)
-                self.assertIn('--user-data-dir='+str(Path(tmp)/'.config/tea-component-test'),command)
+                self.assertIn('--app=http://localhost:8000'+page,command)
+                self.assertIn('--new-window',command)
+                self.assertNotIn('http://localhost:8000'+page,command)
+                self.assertIn('--user-data-dir='+str(Path(tmp)/'.config'/app_id),command)
                 if platform=='linux':self.assertIn('--kiosk',command)
                 else:self.assertIn('--start-maximized',command)
 
