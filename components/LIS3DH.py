@@ -1,5 +1,4 @@
 import time
-from .drivers.LIS3DHMOD import LIS3DH as LIS3DHDriver
 
 # Accelerometer address on I2C.
 ADDRESS = 0x18
@@ -13,6 +12,7 @@ class LIS3DH:
 
     def setup_pins(self, address=ADDRESS):
         # I2C uses the Pi's SDA and SCL pins.
+        from .drivers.LIS3DHMOD import LIS3DH as LIS3DHDriver
         self.sensor = LIS3DHDriver(address=address)
         self.sensor.setDataRate(self.sensor.DATARATE_100HZ)
         time.sleep(0.1)
@@ -23,7 +23,7 @@ class LIS3DH:
 
     def close(self):
         if self.sensor is not None:
-            self.sensor.bus.close()
+            self.sensor.close()
             self.sensor = None
 
 

@@ -329,6 +329,8 @@ def website_start(on_order=None, stop_event=None, on_begin=None, *, page="/JScra
         print(f"Serving {url}\nOpening {display}. Browser log: {log_path}")
         try:
             while not stop_event.is_set():
+                if process.poll() not in (None, 0):
+                    raise RuntimeError(f"Browser exited with an error. See {log_path}")
                 server.handle_request()
         except KeyboardInterrupt:
             print("\nServer stopped.")

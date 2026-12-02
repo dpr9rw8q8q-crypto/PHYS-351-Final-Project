@@ -5,6 +5,7 @@ Made with assistance from ChatGPT 6.1 Sol
 
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 
 from .drivers.AW9523B import ADDRESS, ADDRESSES, AW9523B
 
@@ -33,6 +34,10 @@ def _board(address):
 def pi_gpio():
     import RPi.GPIO as GPIO
 
+    model_path = Path('/proc/device-tree/model')
+    if model_path.exists() and 'Raspberry Pi 5' in model_path.read_text(errors='replace'):
+        if not hasattr(GPIO, 'lgpio'):
+            raise RuntimeError('Pi 5 requires rpi-lgpio (imported as RPi.GPIO), not the original RPi.GPIO package. See README Pi 5 setup.')
     GPIO.setmode(GPIO.BCM)
     return GPIO
 
@@ -40,7 +45,26 @@ def pi_gpio():
 def require_pi(pin, signal):
     if type(pin) is not int:
         raise ValueError(f"{signal} needs a native Pi BCM pin for timing.")
+    if not 0 <= pin <= 27:
+        raise ValueError(f"{signal}: use a BCM GPIO number from 0 to 27, not a physical header position.")
     return pin
+
+
+def check_pin_assignments(**signals):
+    """Reject duplicate wiring and I2C conflicts before claiming any GPIO."""
+    used = {}
+    assignments = []
+    for name, assignment in signals.items():
+        for value in assignment if isinstance(assignment, (tuple, list)) else (assignment,):
+            if not isinstance(value, ExpanderPin):
+                require_pi(value, name)
+            if value in used:
+                raise ValueError(f"Pin conflict: {name} and {used[value]} both use {value}.")
+            used[value] = name
+            assignments.append(value)
+    if any(isinstance(value, ExpanderPin) for value in assignments):
+        if any(type(value) is int and value in (2,3) for value in assignments):
+            raise ValueError('BCM GPIO 2/3 are reserved for I2C when the AW9523B is used.')
 
 
 class Pin:
@@ -58,6 +82,7 @@ class Pin:
             else:
                 self.io.switch_to_input()
         else:
+            require_pi(assignment, "Digital pin")
             try:
                 self.gpio = gpio = pi_gpio()
                 if output:
@@ -90,13 +115,17 @@ class Pin:
         else:
             self.gpio.output(self.assignment, int(bool(value)))
 
-    def close(self):
+    def close(self, *, value=False):
         if isinstance(self.assignment, ExpanderPin):
             if self.output:
-                # Keep driver inputs actively LOW instead of leaving them floating.
-                self.io.value = False
+                # Keep the requested inactive level instead of leaving outputs floating.
+                self.io.value = bool(value)
             else:
                 self.io.switch_to_input()
         else:
-            self.gpio.cleanup(self.assignment)
+            try:
+                if self.output:
+                    self.gpio.output(self.assignment, int(bool(value)))
+            finally:
+                self.gpio.cleanup(self.assignment)
 

@@ -22,7 +22,7 @@ final/
 Run commands from this folder. Hardware imports use paths such as `from components.servo_motor import SolenoidValve`. To run a component's built-in test, use its module name:
 
 ```sh
-python3 -m components.servo_motor --pin 21 --seconds 5
+python3 -m components.servo_motor
 python3 -m components.HCSR04
 python3 -m components.drivers.AW9523B --help
 python3 tools/gpio_report.py --help
@@ -443,10 +443,10 @@ The small **×** in the top-right corner is always visible. Press it with a mous
 Close the tea-maker app first, then run this from the repository folder on the Pi:
 
 ```sh
-python3 -m components.servo_motor --pin 21 --seconds 5
+python3 -m components.servo_motor
 ```
 
-The test sets LOW, holds HIGH for five seconds, sets LOW, and releases the GPIO. It prints GPIO readback and does not fall back to demo. Errors remain visible in the terminal. BCM GPIO 21 is physical header pin 40; physical pin 21 is a different GPIO. For another available BCM output, change `--pin`. A pin used by the touchscreen, SPI, another enabled peripheral, or another process may not be available.
+The simple test sets BCM GPIO 21 HIGH for one second, returns LOW, cleans up, and exits. Errors remain visible in the terminal. BCM GPIO 21 is physical header pin 40; physical pin 21 is a different GPIO. For another available BCM output, change `SOLENOID_PIN` at the top of `components/servo_motor.py`. A pin used by the touchscreen, SPI, another enabled peripheral, or another process may not be available.
 
 The normal `main.py` still sends valve signals to expander channels 0–3; this standalone test does not change those assignments. A DEMO label means the main program is not operating hardware.
 
@@ -525,3 +525,54 @@ The menu is `tools/component-test.html` / `tools/component-test.js`, and the wor
 
 
 `shortcuts/Comp Tools.desktop` also opens the touchscreen component tester. Copy this shortcut to the Pi desktop and keep `tools/` inside the project.
+
+
+## Raspberry Pi 5 compatibility review — December 2, 2026
+
+The software was reviewed and tested locally with simulated hardware. Physical GPIO ownership, electrical response, touchscreen wiring, flow rates, and mechanical travel still need validation on the actual Pi 5.
+
+### One-time Pi environment setup
+
+Create the environment **on the Pi**, rather than copying a Mac virtual environment. Use Raspberry Pi OS Desktop with Chromium, I2C enabled, and access to `/dev/i2c-1` and the GPIO devices. The GPIO backend must be **rpi-lgpio**, which provides the existing `import RPi.GPIO` interface. Do not install original `RPi.GPIO` and `rpi-lgpio` into the same environment. See the [backend installation instructions](https://rpi-lgpio.readthedocs.io/en/latest/install.html).
+
+```sh
+python3 -m venv --system-site-packages .venv
+.venv/bin/python3 -m pip install -r requirements-pi.txt
+.venv/bin/python3 main.py
+```
+
+If the system already exposes original `RPi.GPIO`, follow the linked installation instructions to resolve that conflict before creating a shared-system-packages environment. Do not overwrite a copied Mac `.venv`; recreate it on the Pi. Required Python packages are listed in `requirements-pi.txt`; Chromium and a graphical desktop are separate OS requirements. Enable I2C through Raspberry Pi Configuration / raspi-config. Run as the desktop user with GPIO/I2C permissions.
+
+The launcher now prefers an interpreter providing the lgpio-backed `RPi.GPIO` module. `components/pins.py` rejects the original backend on a Pi 5 with an explicit message. The compatibility layer selects the appropriate gpiochip; the project does not hardcode gpiochip0 or gpiochip4. See [rpi-lgpio behavior differences](https://rpi-lgpio.readthedocs.io/en/latest/differences.html).
+
+### Changes and reviewed behavior
+
+- `main.py` checks duplicate pins and conflicts with I2C BCM2/3 before hardware setup, keeps its sequential comments, and stops on real hardware errors. A failed website startup is detected before sensor setup. A nonzero Chromium exit is reported instead of leaving an invisible server waiting for orders.
+- DC motor cleanup stops and destroys PWM before releasing its GPIO. This matters because [rpi-lgpio's PWM destructor also calls stop](https://rpi-lgpio.readthedocs.io/en/latest/_modules/RPi/GPIO.html). Partially initialized PWM and repeated close are handled.
+- Stepper shutdown attempts every pin even when one write/close fails. Invalid step counts, delays, direction, and duplicate coil/sleep pins are rejected. Its standalone defaults now match main.py.
+- HC-SR04 requires two distinct native BCM GPIO pins. Its standalone trigger default now matches main.py (BCM16). The echo must be level shifted; readings under Linux are approximate. The configured 10-second no-valid-echo timeout can also expire if the sensor simply sees no reflector in range, so position/calibrate it for the intended idle environment.
+- RGB setup rejects duplicate signals, retains partial setup for cleanup, and handles active-low expander shutdown. Verify the real LED/driver polarity and external button pull-up.
+- LIS3DH regular I2C reads no longer import GPIO. Its I2C handle is closed when initialization fails, and optional interrupts use the shared GPIO backend only when requested.
+- AW9523B uses the official `adafruit_aw9523` API through Blinka, one cached board per address, push-pull GPIO outputs, and preloaded LOW output latches. The library exposes digital channels 0–15; it does not provide Pi-style PWM or internal pull resistors. See the [official API](https://docs.circuitpython.org/projects/aw9523/en/latest/api.html).
+- Demo still runs main.py and real component drivers using simulated hardware endpoints. Desktop shortcuts and the component tester use the same module layout. `tools/` stays inside the repository; only `shortcuts/` should be moved to the desktop.
+
+### Physical items that code cannot establish
+
+The current main sequence uses HC-SR04, four valves, the DC motor, and the four-input stepper driver. RGB/button and LIS3DH have component tests but are **not used in main.py**. MCP3008 has no driver in this project. Existing circuit images may show older pin assignments; use the current constants and updated `Pin Connections.txt`.
+
+For a DRV8833, the four-input stepping pattern matches its interface; it will not work unchanged with a STEP/DIR board. The [Adafruit DRV8833 board](https://learn.adafruit.com/adafruit-drv8833-dc-stepper-motor-driver-breakout-board/pinouts) has a 2.7–10.8 V motor supply range. Check motor winding current and current-limit configuration.
+
+The IRL640's [datasheet](https://www.vishay.com/docs/91305/irl640.pdf) specifies on-resistance at 4 V and 5 V gate drive, not at 3.3 V. An adequate gate driver or a switching device verified for the available logic level is needed for dependable motor operation. The valve drivers likewise must accept the expander's actual output voltage and provide coil power/flyback protection. No software test proves these electrical conditions.
+
+The display model and its kernel overlay must be Pi-5-compatible and must not reserve the chosen sensor/motor GPIO. A pin reported busy must be diagnosed with `gpioinfo` or the GPIO report; it is not forcibly reassigned by this project.
+
+
+### GPIO underneath the 26-pin touchscreen connector
+
+The supplied PCB photo shows a blue 3.5inch RPi Display marked 480×320 and XPT2046. It visually matches the LCDWIKI MPI3501-style SPI display, but no unique SKU/revision is visible. Identification from that photo remains an inference. The linked Notion page could not be accessed. For the [LCDWIKI MPI3501 interface](https://lcdwiki.com/3.5inch_RPi_Display), the manufacturer lists physical pins 3, 5, 7, 8, 10, 12, 13, 15, and 16 as not connected to the display. This is not a universal pinout for every 3.5-inch screen.
+
+With the present main.py, physical 3/5 are already the shared I2C bus, and physical 7/13/15 are already used by the stepper or sensor. The remaining candidates are physical **8 (BCM14), 10 (BCM15), 12 (BCM18), and 16 (BCM23)**, provided the actual display matches that interface and no other peripheral/overlay claims them. UART functionality on BCM14/15 must not be active when they are used as ordinary GPIO. Access to physically covered pins requires an appropriate breakout or stacking header.
+
+Do not confuse physical pin 16 (BCM23) with `SENSOR_TRIG_PIN = 16`, which means BCM16 / physical pin 36. The full conditional list is saved in `Pin Connections.txt`.
+
+Native digital I/O tests now explicitly set the inactive output level before cleanup. RGB shutdown passes its configured inactive polarity, including active-low expander channels. These paths have dedicated regression checks in addition to the existing shared-main/demo and component tests.

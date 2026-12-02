@@ -47,7 +47,7 @@ def choose_python(project):
     if sys.platform.startswith("linux"):
         for candidate in dict.fromkeys(working):
             try:
-                check = subprocess.run([candidate, "-c", "import RPi.GPIO"],
+                check = subprocess.run([candidate, "-c", "import RPi.GPIO as GPIO; assert hasattr(GPIO, 'lgpio'), 'Pi 5 requires rpi-lgpio'"],
                                        capture_output=True, timeout=5)
                 if check.returncode == 0:
                     return candidate

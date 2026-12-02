@@ -8,7 +8,7 @@ Contributors:
 - Modified on 10/20/2024 by Ran Yang
 - Revised on 9/26/2026: address check, datasheet scale factors, setClick fix
 
-Note: 
+Note:
 - As of 1/1/2020, this script is strictly Python 3, tested on v3.10.2.
 - The chip address can be found using: sudo i2cdetect -y 1
   - Identified bus: smbus2.SMBus(1)
@@ -20,22 +20,22 @@ Note:
 
 I2C Pin Configuration:
 - Raspberry Pi 4 and 5: GPIO2 (SDA), GPIO3 (SCL)
-- LIS3DH: 
-  - Vdd -> GPIO1 (3.3V)
+- LIS3DH:
+  - Vdd -> 3.3 V (physical pin 1)
   - Gnd -> Any GPIO ground
-  - SCL -> GPIO3
-  - SDA -> GPIO2
+  - SCL -> BCM3 (physical pin 5)
+  - SDA -> BCM2 (physical pin 3)
 
 SPI Pin Configuration (this module uses I2C only):
 - Raspberry Pi 4 and 5: GPIO11 (SCLK), GPIO10 (MOSI), GPIO09 (MISO)
-- LIS3DH: 
-  - Vdd -> GPIO1 (3.3V)
+- LIS3DH:
+  - Vdd -> 3.3 V (physical pin 1)
   - Gnd -> Any GPIO ground
   - SCL -> GPIO11
   - SDA -> GPIO10
   - SDO -> GPIO09
   - CS -> Any GPIO (Active low for SPI data communication)
-  
+
 Additional Notes:
 - 3Vo is an output pin, max 100mA. Leave floating.
 - For multiple LIS3DH chips on a single master, they can share data and clock lines but should have distinct CS pins.
@@ -44,7 +44,6 @@ Additional Notes:
 
 import smbus2
 import time
-import RPi.GPIO as GPIO  # needed for Hardware interrupt
 
 
 class LIS3DH:
@@ -125,13 +124,28 @@ class LIS3DH:
         self.bus = smbus2.SMBus(1)
         self.address = address
 
-        if not self._device_connected():
-            raise Exception(
-                f"No LIS3DH found at address 0x{self.address:02X}. "
-                "Run 'i2cdetect -y 1'. If the MCP9808 is also at 0x18, "
-                "tie the LIS3DH SDO pin to 3.3V and use LIS3DH(address=0x19).")
+        try:
+            if not self._device_connected():
+                raise Exception(
+                    f"No LIS3DH found at address 0x{self.address:02X}. "
+                    "Run 'i2cdetect -y 1'. If the MCP9808 is also at 0x18, "
+                    "tie the LIS3DH SDO pin to 3.3V and use LIS3DH(address=0x19).")
 
-        self.configure_defaults()
+            self.configure_defaults()
+        except BaseException:
+            self.bus.close()
+            raise
+
+    def close(self):
+        try:
+            if hasattr(self, 'interrupt_gpio'):
+                try:
+                    self.interrupt_gpio.remove_event_detect(self.INT_IO)
+                finally:
+                    self.interrupt_gpio.cleanup(self.INT_IO)
+                    del self.interrupt_gpio
+        finally:
+            self.bus.close()
 
     def _device_connected(self):
         """Check that a LIS3DH answers at self.address: WHO_AM_I (0x0F) must read 0x33."""
@@ -233,9 +247,15 @@ class LIS3DH:
         self.writeRegister(self.REG_CTRL1, final)
 
     def setInterrupt(self, mycallback):
-        GPIO.setmode(GPIO.BCM)
+        from ..pins import pi_gpio
+        GPIO = pi_gpio()
         GPIO.setup(self.INT_IO, GPIO.IN)
-        GPIO.add_event_detect(self.INT_IO, GPIO.RISING, callback=mycallback)
+        try:
+            GPIO.add_event_detect(self.INT_IO, GPIO.RISING, callback=mycallback)
+        except BaseException:
+            GPIO.cleanup(self.INT_IO)
+            raise
+        self.interrupt_gpio = GPIO
 
     def setClick(self, clickmode, clickthresh=80, timelimit=10, timelatency=20, timewindow=100, mycallback=None):
         if (clickmode == self.CLK_NONE):

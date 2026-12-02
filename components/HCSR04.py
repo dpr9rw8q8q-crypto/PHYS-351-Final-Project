@@ -1,11 +1,10 @@
 import time
-import csv
 from .pins import Pin, require_pi
 
 # Code Works
 
 # Native BCM pins only: trigger and echo use short pulses.
-HCSR04_TRIG_PIN = 17
+HCSR04_TRIG_PIN = 16
 HCSR04_ECHO_PIN = 27
 
 # Constants
@@ -23,6 +22,8 @@ class HCSR04:
     def setup_pins(self, trig=HCSR04_TRIG_PIN, echo=HCSR04_ECHO_PIN):
         require_pi(trig, "HC-SR04 trigger")
         require_pi(echo, "HC-SR04 echo")
+        if trig == echo:
+            raise ValueError("Trigger and echo must use different BCM pins.")
         self.trig = Pin(trig, output=True)
         self.echo = Pin(echo)
         time.sleep(0.1)
@@ -85,8 +86,8 @@ class HCSR04:
 
 def main():
     sensor = HCSR04()
-    sensor.setup_pins()
     try:
+        sensor.setup_pins()
         sensor.read_distance()
     except KeyboardInterrupt:
         print("\nProgram ended.")

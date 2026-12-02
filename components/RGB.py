@@ -2,7 +2,7 @@
 
 from time import sleep
 
-from .pins import Pin, expander, ExpanderPin
+from .pins import Pin, expander
 
 # BCM GPIO numbers or expander(0..15). RGB pins drive MOSFET gates.
 RGB_RED_PIN = 6
@@ -30,6 +30,9 @@ class RGBLight:
 
     def setup_pins(self, red=RGB_RED_PIN, green=RGB_GREEN_PIN, blue=RGB_BLUE_PIN,
                    active_high=RGB_ACTIVE_HIGH, *, button=BUTTON_PIN):
+        assignments = [red,green,blue] + ([] if button is None else [button])
+        if len(set(assignments)) != len(assignments):
+            raise ValueError("RGB and button signals must use distinct pins.")
         self.active_high = active_high
         self.channels = []
         for pin in (red, green, blue):
@@ -73,9 +76,8 @@ class RGBLight:
             except Exception as error:
                 first_error = first_error or error
             try:
-                # Active-low expander channels must remain HIGH (off).
-                if not isinstance(pin.assignment, ExpanderPin) or self.active_high:
-                    pin.close()
+                # Preserve the inactive level for either driver polarity.
+                pin.close(value=not self.active_high)
             except Exception as error:
                 first_error = first_error or error
         if self.button is not None:
@@ -95,8 +97,8 @@ class RGBLight:
 
 def main():
     light = RGBLight()
-    light.setup_pins()
     try:
+        light.setup_pins()
         print("Blue = idle; green = pressed. Ctrl+C to stop.")
         last = None
         while True:

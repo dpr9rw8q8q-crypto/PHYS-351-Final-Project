@@ -1,11 +1,12 @@
 from .pins import Pin, expander
 from time import sleep
+from math import isfinite
 
 # Use BCM numbers or expander(0..15). Prefer Pi pins for faster stepping.
 STEPPER_AIN1_PIN = 4
 STEPPER_AIN2_PIN = 22
-STEPPER_BIN1_PIN = 17
-STEPPER_BIN2_PIN = 27
+STEPPER_BIN1_PIN = 13
+STEPPER_BIN2_PIN = 19
 STEPPER_SLEEP_PIN = 26
 
 # Defines the GPIO pins for the stepper motor coils and sleep pin as constants.
@@ -34,6 +35,8 @@ class StepperMotor:
         self.sleep_pin = None
 
     def setup_pins(self, pins=STEPPER_PINS, sleep_pin=STEPPER_SLEEP_PIN):
+        if len(pins) != 4 or len(set((*pins,sleep_pin))) != 5:
+            raise ValueError("Use four distinct coil pins and a separate sleep pin.")
         self.sleep_pin = Pin(sleep_pin, output=True)
         self.pins = []
         for pin in pins:
@@ -42,6 +45,12 @@ class StepperMotor:
 
     def move(self, steps=600, step_delay=0.01, direction="cw"):
         """Move full steps, then release the coils and put the driver to sleep."""
+        if type(steps) is not int or steps < 0 or not isfinite(step_delay) or step_delay <= 0:
+            raise ValueError("Use nonnegative integer steps and a positive finite step delay.")
+        if direction not in ('cw','ccw'):
+            raise ValueError("Direction must be cw or ccw.")
+        if self.sleep_pin is None or len(self.pins) != 4:
+            raise RuntimeError("Call setup_pins before moving the stepper.")
         # Sets direction: either +1 or -1 for clockwise or counterclockwise rotation.
         step_direction = 1 if direction == "cw" else -1
         try:
@@ -60,16 +69,33 @@ class StepperMotor:
             self.stop()
 
     def stop(self):
-        if self.sleep_pin is not None:
-            self.sleep_pin.write(False)
-        for pin in self.pins:
-            pin.write(False)
+        error = None
+        for pin in (self.sleep_pin, *self.pins):
+            if pin is not None:
+                try:
+                    pin.write(False)
+                except Exception as problem:
+                    error = error or problem
+        if error is not None:
+            raise error
 
     def close(self):
-        self.stop()
+        error = None
+        try:
+            self.stop()
+        except Exception as problem:
+            error = problem
         for pin in (*self.pins, self.sleep_pin):
             if pin is not None:
-                pin.close()
+                try:
+                    pin.close()
+                except Exception as problem:
+                    error = error or problem
+        self.pins = []
+        self.sleep_pin = None
+        if error is not None:
+            raise error
+
 
 
 
@@ -82,8 +108,8 @@ class StepperMotor:
 
 def main():
     motor = StepperMotor()
-    motor.setup_pins()
     try:
+        motor.setup_pins()
         motor.move(steps=600, step_delay=0.01, direction="ccw")
     except KeyboardInterrupt:
         print("\nProgram ended.")

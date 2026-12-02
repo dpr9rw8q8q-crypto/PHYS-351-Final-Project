@@ -12,7 +12,7 @@ from components.HCSR04 import HCSR04
 from components.servo_motor import SolenoidValve
 from components.DC_motor import DCMotor
 from components.stepper_motor import StepperMotor
-from components.pins import expander
+from components.pins import expander, check_pin_assignments
 
 
 
@@ -26,9 +26,15 @@ def main():
     STEPPER_PINS = (4, 22, 13, 19)
     STEPPER_SLEEP_PIN = 26
     VALVE_WATER_PIN = expander(0) # expander channel
-    VALVE_SYRUP1_PIN = expander(1) 
-    VALVE_SYRUP2_PIN = expander(2) 
-    VALVE_SUGAR_PIN = expander(3) 
+    VALVE_SYRUP1_PIN = expander(1)
+    VALVE_SYRUP2_PIN = expander(2)
+    VALVE_SUGAR_PIN = expander(3)
+
+    # Check our own assignments before attempting any hardware setup.
+    check_pin_assignments(sensor_trigger=SENSOR_TRIG_PIN, sensor_echo=SENSOR_ECHO_PIN,
+                          dc_motor=DC_MOTOR_PIN, stepper=(*STEPPER_PINS, STEPPER_SLEEP_PIN),
+                          water=VALVE_WATER_PIN, syrup1=VALVE_SYRUP1_PIN,
+                          syrup2=VALVE_SYRUP2_PIN, sugar=VALVE_SUGAR_PIN)
 
     # Default Durations
     WATER_SECONDS = 4.0
@@ -73,6 +79,8 @@ def main():
             website_section = "idle"
             update_progress("idle", "Waiting for a customer…", busy=False, section=website_section)
             time.sleep(IDLE_SECONDS) # Prevents the ultrasonic sensor from triggering early.
+            if not website_thread.is_alive():
+                raise RuntimeError("Website startup failed. See the earlier traceback in main.log.")
             # 3. Detect a customer. Ignore invalid readings and close the sensor.
             distance_sensor = None
             waiting_for_departure = not first_customer
@@ -101,7 +109,8 @@ def main():
                         break
                     time.sleep(0.1)
             except Exception as error:
-                message = f"Customer sensor (TRIG BCM {SENSOR_TRIG_PIN}, ECHO BCM {SENSOR_ECHO_PIN}) failed: {error}"; print(message, flush=True)
+                message = f"Customer sensor (TRIG BCM {SENSOR_TRIG_PIN}, ECHO BCM {SENSOR_ECHO_PIN}) failed: {error}"
+                print(message, flush=True)
                 update_progress("error", message, busy=False, section="progress")
                 raise RuntimeError(message) from error
             finally:

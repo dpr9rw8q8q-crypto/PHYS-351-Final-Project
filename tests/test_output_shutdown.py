@@ -16,12 +16,14 @@ class ShutdownTests(TestCase):
             device = kind()
             device.pin = 23
             device.digital = None
-            device.pwm = Mock()
+            pwm = device.pwm = Mock()
             gpio = Mock(LOW=0)
+            device.gpio = gpio
+            device.claimed = True
             with patch.object(sys.modules[kind.__module__], 'pi_gpio', return_value=gpio):
                 device.close()
-            device.pwm.ChangeDutyCycle.assert_called_once_with(0)
-            device.pwm.stop.assert_called_once_with()
+            pwm.ChangeDutyCycle.assert_called_once_with(0)
+            pwm.stop.assert_called_once_with()
             gpio.output.assert_called_once_with(23,0)
             gpio.cleanup.assert_called_once_with(23)
 
@@ -30,12 +32,14 @@ class ShutdownTests(TestCase):
             device = kind()
             device.pin = 23
             device.digital = None
-            device.pwm = Mock()
+            pwm = device.pwm = Mock()
             device.pwm.ChangeDutyCycle.side_effect = OSError('PWM fault')
             gpio = Mock(LOW=0)
+            device.gpio = gpio
+            device.claimed = True
             with patch.object(sys.modules[kind.__module__], 'pi_gpio', return_value=gpio):
                 with self.assertRaises(OSError): device.close()
-            device.pwm.stop.assert_called_once_with()
+            pwm.stop.assert_called_once_with()
             gpio.output.assert_called_once_with(23,0)
             gpio.cleanup.assert_called_once_with(23)
 
@@ -48,7 +52,7 @@ class ShutdownTests(TestCase):
             valve.close()
         gpio.setup.assert_called_once_with(23, gpio.OUT, initial=0)
         self.assertEqual([call.args for call in gpio.output.call_args_list],
-                         [(23, 1), (23, 0), (23, 0)])
+                         [(23, 1), (23, 0), (23, 0), (23, 0)])
         gpio.PWM.assert_not_called()
         gpio.cleanup.assert_called_once_with(23)
         sleep.assert_called_once_with(2)
@@ -64,7 +68,7 @@ class ShutdownTests(TestCase):
                     valve.close()
                 gpio.setup.assert_called_once_with(number, gpio.OUT, initial=0)
                 self.assertEqual([call.args for call in gpio.output.call_args_list],
-                                 [(number, 1), (number, 0), (number, 0)])
+                                 [(number, 1), (number, 0), (number, 0), (number, 0)])
                 gpio.PWM.assert_not_called()
 
     def test_valve_interrupt_always_sets_low(self):
