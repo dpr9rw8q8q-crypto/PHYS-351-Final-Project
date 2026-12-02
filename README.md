@@ -455,7 +455,7 @@ Use the GPIO as the control input of the valve driver/relay, with a suitable ext
 
 ### Open error logs from the Pi desktop
 
-Copy `shortcuts/Open Error Logs.desktop` to the Pi desktop. Right-click it and select **Allow Launching** or **Make Executable** if prompted. Double-click it to open `~/.cache/bob-omb-tea` in the file manager without opening a terminal. It works even if the project was moved or the tea maker is still running.
+Copy `shortcuts/Open Error Logs.desktop` to the Pi desktop. Right-click it and select **Allow Launching** or **Make Executable** if prompted. Double-click it to open the cached logs in a new Pi-targeted browser viewer without a terminal. It can be used while the tea maker is still running; keep tools/ inside the project.
 
 Open `main.log` for the tea-maker shortcut's errors, `website.log` for the website-only shortcut, or `demo.log` for the demo shortcut. The newest run is at the bottom. If the folder is empty, run one of those shortcuts first. Chromium's separate log is `~/.cache/tea-maker-browser.log`.
 
@@ -494,7 +494,7 @@ Hardware mode keeps the existing Pi modules: `RPi.GPIO` for native GPIO/PWM, and
 
 The browser opens fullscreen on the Pi, and the interface preserves its 480×320 (3:2) layout, centered horizontally and vertically. On screens with a different aspect ratio, black margins keep the complete interface visible. The top-right × remains available.
 
-On the Pi's labwc Wayland desktop, `website.py` checks enabled outputs using `wlr-randr` when available. It prefers `OUTPUT` (currently `SPI-1`), then an enabled SPI/DSI/DPI panel, then the only enabled display. Its app-specific rule moves the window to that display, centers it, and makes it fullscreen. Existing labwc settings are backed up and other applications' rules are preserved. If output detection is unavailable, it uses `OUTPUT`; change that setting to your Pi panel's actual output name if needed. X11 continues to use Chromium kiosk mode on the desktop's chosen screen.
+On the Pi's labwc Wayland desktop, `website.py` requires `wlr-randr` to confirm the configured output or an enabled SPI/DSI/DPI panel. A required app-specific rule moves each new window to that panel and makes it fullscreen. On X11, `xrandr` and `wmctrl` locate the panel and place the new window. Missing panels/tools produce an error rather than silently falling back to the monitor. Existing labwc settings are backed up and unrelated application rules are preserved.
 
 These settings apply to main, demo, and website-only shortcuts because all use the same `website.py`. They control placement when the app starts; they do not install automatic startup at Pi boot.
 
@@ -506,7 +506,7 @@ Copy `shortcuts/comp test.desktop` to the Pi desktop and allow launching if prom
 1. Choose **Solenoid valve**, **DC motor**, **Stepper motor**, **Ultrasonic sensor**, **RGB light / button**, **Accelerometer**, or **GPIO / AW9523**.
 2. Tap a number to open the on-screen keypad. Tap digits, then **Done**. No keyboard is required.
 3. **BCM** means a native Pi GPIO number (0–27), not a physical header position. Tap **BCM / EXP** to switch to an expander channel (0–15). Tap an expander address to cycle 0x58–0x5B. Ultrasonic signals require native GPIO. LIS3DH uses I²C on BCM 2/3 with address 0x18 or 0x19.
-4. Adjust duration (maximum 10 seconds), motor duty/frequency, step count/direction, RGB color, optional button, or digital input/output mode as appropriate.
+4. Adjust duration (maximum 99 seconds), motor duty/frequency, step count/direction, RGB color, optional button, or digital input/output mode as appropriate.
 5. Press **Run Test**. **Details** shows readings, tracebacks, and cleanup messages. **Stop** interrupts the test and attempts output shutdown; **×** stops an active test and closes the tester.
 
 The solenoid test works for water, syrup 1, syrup 2, or sugar: choose that valve's actual signal pin. DC PWM requires a native GPIO; expander DC control accepts only 0% or 100%. The tester rejects duplicate pins and native BCM 2/3 assignments that would conflict with an expander used in the same test. Other processes, enabled peripherals, and touchscreen wiring can still reserve a GPIO.
@@ -586,6 +586,19 @@ Move/copy the entire `shortcuts/` folder to the Pi desktop if desired, but leave
 
 Comp Test now explicitly requests a headerless Chromium app window using its own browser profile, separate from the ordering website. On the Pi it also uses kiosk mode and the same touchscreen targeting as website.py. On Mac it requests a maximized app window. Ordinary website.py/main.py/demo.py browser launch behavior is unchanged.
 
-Comp Test settings and results also have **↑ / ↓** buttons for mouse/touch scrolling without a wheel. The component-choice menu is condensed to fit the small screen. App-menu diagnostics use a graphical file manager or text viewer; no terminal window is opened.
+Comp Test settings and results also have **↑ / ↓** buttons for mouse/touch scrolling without a wheel. The component-choice menu is condensed to fit the small screen. App-menu diagnostics use the same Pi-targeted browser viewer; no terminal window is opened.
 
-The menu uses `tools/app_menu.py` and `tools/app-menu.html` on local port 8018, with its own browser profile and launcher lock. Machine/tester apps retain their shared lock on port 8000. GPIO Report writes `~/.cache/bob-omb-tea/gpio_report.log` and opens that file in the system viewer.
+The menu uses `tools/app_menu.py` and `tools/app-menu.html` on local port 8018, with its own browser profile and launcher lock. Machine/tester apps retain their shared lock on port 8000. GPIO Report writes `~/.cache/bob-omb-tea/gpio_report.log` and opens the Pi-targeted browser log viewer.
+
+
+### New windows on the Pi touchscreen only
+
+Every app shortcut requests a new browser window. Wayland/labwc placement now requires an enabled panel matching `website.OUTPUT` (normally `SPI-1`) or an SPI/DSI/DPI output. The launcher does not fall back to an HDMI monitor if no panel is detected. `wlr-randr` must be installed and the labwc rule reload must succeed.
+
+Under X11, `xrandr` locates the panel and `wmctrl` moves the newly created matching browser window to its coordinates before applying fullscreen. These tools are required for X11 placement. If the output has a different name, update `OUTPUT` in website.py to the actual touchscreen name. No global monitor layout/primary-display setting is changed.
+
+Error Logs and GPIO Report now open in a dedicated browser viewer on the same Pi panel, rather than the desktop's default file manager/editor. This applies both to **All Apps** and **Open Error Logs.desktop**. The viewer has log selection, refresh, ↑/↓, Latest, and a read-only GPIO report button. It uses port 8019 and a separate browser profile/lock, so it can display errors while a hardware app is active.
+
+### Component duration and Cancel
+
+Comp Test accepts **0.1 through 99 seconds**, both in the keypad and in the worker's validation. **Stop** interrupts the current test while keeping the tester open. **Cancel** (also available as **Cancel & close** in Details) interrupts a running test, attempts component shutdown, and closes the tester browser. The header × performs the same Cancel action.

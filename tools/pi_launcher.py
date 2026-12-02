@@ -58,7 +58,8 @@ def choose_python(project):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("script", choices=("main.py", "website.py", "demo.py", "tools/component_test.py", "tools/app_menu.py"))
+    parser.add_argument("script", choices=("main.py", "website.py", "demo.py", "tools/component_test.py", "tools/app_menu.py", "tools/log_viewer.py"))
+    parser.add_argument("--report", action="store_true", help="generate GPIO report in log viewer")
     parser.add_argument("--check", action="store_true", help="print paths without running the project")
     args = parser.parse_args()
     project = Path(__file__).resolve().parents[1]
@@ -79,7 +80,7 @@ def main():
     state_dir.mkdir(parents=True, exist_ok=True)
     log_path = state_dir / (Path(args.script).stem + ".log")
     # All program shortcuts share a lock so they cannot both take port 8000.
-    lock_name = "app-menu.lock" if args.script == "tools/app_menu.py" else "launcher.lock"
+    lock_name = {"tools/app_menu.py":"app-menu.lock", "tools/log_viewer.py":"log-viewer.lock"}.get(args.script,"launcher.lock")
     with (state_dir / lock_name).open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -90,7 +91,7 @@ def main():
             with log_path.open("a", encoding="utf-8") as log:
                 log.write("\n--- " + time.strftime("%Y-%m-%d %H:%M:%S") + " | " + args.script + " ---\n")
                 log.flush()
-                process = subprocess.Popen([python, "-u", str(project / args.script)],
+                process = subprocess.Popen([python, "-u", str(project / args.script)] + (["--report"] if args.report else []),
                                            cwd=str(project), stdout=log, stderr=log,
                                            start_new_session=True)
                 return_code = process.wait()

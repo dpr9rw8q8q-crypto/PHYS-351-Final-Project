@@ -2,6 +2,7 @@ from functools import partial
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 import os
+import re
 import json
 import shutil
 import signal
@@ -207,23 +208,71 @@ def desktop_environment():
     return env
 
 
+def select_touchscreen(names):
+    if OUTPUT in names:
+        return OUTPUT
+    for name in names:
+        if name.startswith(("SPI-", "DSI-", "DPI-")):
+            return name
+    raise RuntimeError(f"Pi touchscreen not found. Enabled outputs: {', '.join(names) or 'none'}. Set website.OUTPUT to the panel's actual output name. Refusing to use the monitor.")
+
+
 def touchscreen_output(env):
-    """Prefer the configured Pi display, then an enabled SPI/DSI/DPI panel."""
+    """Choose only a confirmed panel; never silently fall back to HDMI."""
     try:
         result = subprocess.run(["wlr-randr", "--json"], env=env,
                                 capture_output=True, text=True, check=True, timeout=3)
         outputs = [item["name"] for item in json.loads(result.stdout)
                    if isinstance(item, dict) and item.get("enabled") and isinstance(item.get("name"), str)]
-        if OUTPUT in outputs:
-            return OUTPUT
-        for name in outputs:
-            if name.startswith(("SPI-", "DSI-", "DPI-")):
-                return name
-        if len(outputs) == 1:
-            return outputs[0]
-    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
-        pass
-    return OUTPUT
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError) as error:
+        raise RuntimeError("Cannot verify the Pi output. Install wlr-randr and use the Pi's labwc desktop.") from error
+    return select_touchscreen(outputs)
+
+
+def x11_touchscreen_geometry(env):
+    """Find the physical panel's X11 position without changing monitor settings."""
+    try:
+        result = subprocess.run(["xrandr", "--query"], env=env,
+                                capture_output=True, text=True, check=True, timeout=3)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError("Cannot locate the Pi screen under X11. Install xrandr and wmctrl.") from error
+    outputs = {}
+    for line in result.stdout.splitlines():
+        match = re.match(r"^(\S+) connected(?: primary)? (\d+)x(\d+)([+-]\d+)([+-]\d+)", line)
+        if match:
+            name,width,height,x,y = match.groups()
+            outputs[name] = (int(x),int(y),int(width),int(height))
+    name = select_touchscreen(list(outputs))
+    return name,outputs[name]
+
+
+def x11_app_windows(identifier, env):
+    try:
+        result = subprocess.run(["wmctrl", "-lx"], env=env,
+                                capture_output=True, text=True, check=True, timeout=3)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError("X11 screen targeting requires wmctrl. No window was intentionally opened on the monitor.") from error
+    return [parts[0] for line in result.stdout.splitlines()
+            if len(parts := line.split(None,4)) >= 3
+            and identifier.casefold() in parts[2].casefold().split('.')
+            and re.fullmatch(r"0x[0-9a-fA-F]+", parts[0])]
+
+
+def place_x11_window(identifier, geometry, env, previous):
+    deadline = time.monotonic()+5
+    while time.monotonic()<deadline:
+        windows = [item for item in x11_app_windows(identifier,env) if item not in previous]
+        if windows:
+            window = windows[-1]
+            x,y,width,height = geometry
+            for options in (["-b","remove,fullscreen"],
+                            ["-b","remove,maximized_vert,maximized_horz"],
+                            ["-e",f"0,{x},{y},{width},{height}"],
+                            ["-b","add,fullscreen"]):
+                subprocess.run(["wmctrl","-i","-r",window,*options],env=env,check=True,timeout=3)
+            return
+        time.sleep(.1)
+    raise RuntimeError("New browser window was not found for placement on the Pi screen.")
 
 
 def configure_touchscreen_window(output=OUTPUT, identifier=None):
@@ -300,14 +349,18 @@ def website_start(on_order=None, stop_event=None, on_begin=None, *, page="/JScra
         server.timeout = 0.2
         RESULTS.touch(exist_ok=True)
         screen_output = OUTPUT
-        if not on_mac and env.get("XDG_SESSION_TYPE") == "wayland":
-            try:
+        x11_geometry = None
+        previous_windows = []
+        if not on_mac:
+            if env.get("XDG_SESSION_TYPE") == "wayland":
                 screen_output = touchscreen_output(env)
+                # Placement is required: failure must not send the app to HDMI.
                 configure_touchscreen_window(screen_output, app_id)
-            except (OSError, RuntimeError, ET.ParseError, subprocess.SubprocessError) as error:
-                print("Optional touchscreen window rule skipped:", error, flush=True)
+            else:
+                screen_output,x11_geometry = x11_touchscreen_geometry(env)
+                previous_windows = x11_app_windows(app_id,env)
         profile = Path.home() / ".config" / app_id
-        if not (ROOT / page.lstrip("/")).is_file():
+        if not (ROOT / page.split("?",1)[0].lstrip("/")).is_file():
             raise RuntimeError(f"Missing menu page: {page}")
         url = f"http://{HOST}:{PORT}{page}"
         command = [
@@ -327,6 +380,10 @@ def website_start(on_order=None, stop_event=None, on_begin=None, *, page="/JScra
             command.insert(1, "--ozone-platform=" + ("wayland" if env.get("XDG_SESSION_TYPE") == "wayland" else "x11"))
             command.insert(-1, "--new-window")
             command.insert(-1, "--kiosk")
+            if x11_geometry is not None:
+                x,y,width,height = x11_geometry
+                command.insert(-1, f"--window-position={x+2},{y+2}")
+                command.insert(-1, f"--window-size={width},{height}")
         log_path = Path.home() / ".cache" / "tea-maker-browser.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)
         with log_path.open("a") as log:
@@ -334,6 +391,8 @@ def website_start(on_order=None, stop_event=None, on_begin=None, *, page="/JScra
         display = "JScratch canvas on Mac" if on_mac else f"fullscreen on {screen_output}"
         print(f"Serving {url}\nOpening {display}. Browser log: {log_path}")
         try:
+            if x11_geometry is not None:
+                place_x11_window(app_id,x11_geometry,env,previous_windows)
             while not stop_event.is_set():
                 if process.poll() not in (None, 0):
                     raise RuntimeError(f"Browser exited with an error. See {log_path}")

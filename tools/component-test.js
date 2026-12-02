@@ -9,7 +9,7 @@ const catalog = {
     acceleration:{title:'Accelerometer',sub:'LIS3DH live X / Y / Z',pins:{}},
     io:{title:'GPIO / AW9523',sub:'Digital output or input',pins:{pin:0}}
 };
-const labels={pin:'Control pin',a1:'Coil A1',a2:'Coil A2',b1:'Coil B1',b2:'Coil B2',sleep:'Sleep / enable',trig:'Trigger',echo:'Echo',red:'Red',green:'Green',blue:'Blue',button:'Button',seconds:'Test seconds (0.1–10)',duty:'Duty % (0–100)',frequency:'PWM Hz (1–1000)',steps:'Steps (1–1000)'};
+const labels={pin:'Control pin',a1:'Coil A1',a2:'Coil A2',b1:'Coil B1',b2:'Coil B2',sleep:'Sleep / enable',trig:'Trigger',echo:'Echo',red:'Red',green:'Green',blue:'Blue',button:'Button',seconds:'Test seconds (0.1–99)',duty:'Duty % (0–100)',frequency:'PWM Hz (1–1000)',steps:'Steps (1–1000)'};
 let choice=null, config={}, running=false, pending=false, latest='', edit=null, value='', fresh=true, uiError=false;
 function escapeText(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 for(const [key,item] of Object.entries(catalog)){
@@ -75,7 +75,7 @@ for(const key of ['1','2','3','4','5','6','7','8','9','Clear','0','⌫','.']){
 }
 $('key-done').onclick=()=>{
     if(!edit)return;
-    const n=Number(value); const max=edit.pin?(config.pins[edit.name].type==='gpio'?27:15):({seconds:10,duty:100,frequency:1000,steps:1000}[edit.name]);
+    const n=Number(value); const max=edit.pin?(config.pins[edit.name].type==='gpio'?27:15):({seconds:99,duty:100,frequency:1000,steps:1000}[edit.name]);
     const min=edit.pin||edit.name==='duty'?0:edit.name==='seconds'?.1:1;
     if(value===''||!Number.isFinite(n)||n<min||n>max||((edit.pin||['steps','frequency'].includes(edit.name))&&!Number.isInteger(n))){$('key-value').textContent=`Use ${min}–${max}`;fresh=true;return;}
     if(edit.pin)config.pins[edit.name].number=n;else config[edit.name]=n;
@@ -106,7 +106,15 @@ $('start').onclick=async()=>{
 async function stop(){uiError=false;try{update(await post('/api/test/stop'));}catch(error){showError(error);}}
 $('stop').onclick=stop;$('log-stop').onclick=stop;
 $('details').onclick=()=>{$('log').hidden=false;$('log-output').textContent=latest||'No test yet.';};$('log-close').onclick=()=>{$('log').hidden=true;};
-$('quit').onclick=async()=>{try{await post('/api/quit');$('status').textContent='Closing…';}catch(error){showError(error);}};
+async function cancelAndClose(){
+    $('cancel').disabled=true;$('log-cancel').disabled=true;
+    $('status').textContent='Stopping and closing…';
+    try{await post('/api/quit');}
+    catch(error){showError(error);$('cancel').disabled=false;$('log-cancel').disabled=false;}
+}
+$('quit').onclick=cancelAndClose;
+$('cancel').onclick=cancelAndClose;
+$('log-cancel').onclick=cancelAndClose;
 setInterval(async()=>{if(pending)return;try{const r=await fetch('/api/test/status',{cache:'no-store'});if(r.ok){const state=await r.json();if(state.running||running||state.output)update(state);}}catch(error){if(running)showError(new Error('Server disconnected. Check cached logs.'));}},500);
 
 // Mouse-only page navigation: a wheel or keyboard is never required.

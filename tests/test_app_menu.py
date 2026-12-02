@@ -37,9 +37,10 @@ class AppMenuTests(unittest.TestCase):
             app_menu.main()
         launch.assert_not_called()
 
-    def test_gpio_report_opens_file_without_terminal(self):
-        with tempfile.TemporaryDirectory() as tmp,patch.object(app_menu.Path,'home',return_value=Path(tmp)), \
-             patch.object(app_menu.subprocess,'run') as run,patch.object(app_menu.subprocess,'Popen') as popen:
-            app_menu.launch('report')
-            self.assertEqual(run.call_args.args[0], [sys.executable,str(ROOT/'tools/gpio_report.py')])
-            self.assertEqual(popen.call_args.args[0][-1],str(Path(tmp)/'.cache/bob-omb-tea/gpio_report.log'))
+    def test_diagnostics_use_pi_targeted_log_viewer(self):
+        for choice in ('logs','report'):
+            with self.subTest(choice=choice),patch.object(app_menu.subprocess,'Popen') as popen:
+                app_menu.launch(choice)
+            command=popen.call_args.args[0]
+            self.assertEqual(command[:3],[sys.executable,str(ROOT/'tools/pi_launcher.py'),'tools/log_viewer.py'])
+            self.assertEqual('--report' in command,choice=='report')

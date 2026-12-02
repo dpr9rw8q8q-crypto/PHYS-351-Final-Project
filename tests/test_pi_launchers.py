@@ -37,12 +37,13 @@ def fake_project(folder):
     (folder/'tools').mkdir()
     (folder/'tools/component_test.py').write_text('')
     (folder/'tools/app_menu.py').write_text('')
+    (folder/'tools/log_viewer.py').write_text('')
     (folder/'tools/pi_launcher.py').write_text('import sys,json;print(json.dumps(sys.argv))')
 
 
 class LauncherTests(unittest.TestCase):
     def test_shortcuts_find_project_and_choose_correct_script(self):
-        for desktop, target in [('Run Tea Maker.desktop','main.py'),('Run Website Only.desktop','website.py'),('Run Demo.desktop','demo.py'),('comp test.desktop','tools/component_test.py'),('Comp Tools.desktop','tools/component_test.py'),('00 All Apps.desktop','tools/app_menu.py')]:
+        for desktop, target in [('Run Tea Maker.desktop','main.py'),('Run Website Only.desktop','website.py'),('Run Demo.desktop','demo.py'),('comp test.desktop','tools/component_test.py'),('Comp Tools.desktop','tools/component_test.py'),('00 All Apps.desktop','tools/app_menu.py'),('Open Error Logs.desktop','tools/log_viewer.py')]:
             config, command = desktop_command(ROOT/'shortcuts'/desktop)
             self.assertEqual(config['Desktop Entry']['Terminal'],'false')
             self.assertEqual(command[-1],target)
@@ -54,18 +55,6 @@ class LauncherTests(unittest.TestCase):
                     result = subprocess.run([sys.executable]+command[1:],env={**os.environ,'HOME':tmp},capture_output=True,text=True,timeout=10)
                     self.assertEqual(result.returncode,0,result.stderr)
                     self.assertEqual(json.loads(result.stdout),[str(project/'tools/pi_launcher.py'),target])
-
-    def test_error_logs_shortcut_opens_cache_without_project_or_terminal(self):
-        config, command = desktop_command(ROOT/'shortcuts/Open Error Logs.desktop')
-        self.assertEqual(config['Desktop Entry']['Terminal'], 'false')
-        self.assertEqual(command[:2], ['/usr/bin/python3', '-c'])
-        with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp)
-            with patch.object(Path, 'home', return_value=home), patch.object(subprocess, 'run') as run:
-                exec(compile(command[2], '<error log shortcut>', 'exec'), {})
-            folder = home/'.cache/bob-omb-tea'
-            self.assertTrue(folder.is_dir())
-            run.assert_called_once_with(['xdg-open', str(folder)], check=True)
 
     def test_broken_virtual_environment_is_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:

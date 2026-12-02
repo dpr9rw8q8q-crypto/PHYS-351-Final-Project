@@ -27,7 +27,7 @@ def validate(data):
         if type(value) not in (int, float) or not low <= value <= high or (integer and int(value) != value):
             raise ValueError(f'{key}: choose {low} to {high}.')
         return int(value) if integer else value
-    result = {'component':kind, 'seconds':number('seconds', .1, 10, 3), 'pins':{}}
+    result = {'component':kind, 'seconds':number('seconds', .1, 99, 3), 'pins':{}}
     if type(data.get('button',False)) is not bool or type(data.get('active_high',True)) is not bool:
         raise ValueError('Invalid switch setting.')
     result['button'] = data.get('button',False)

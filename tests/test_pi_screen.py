@@ -23,9 +23,9 @@ class PiScreenTests(unittest.TestCase):
         with patch.object(website.subprocess,'run',return_value=Mock(stdout=json.dumps(outputs))):
             self.assertEqual(website.touchscreen_output({}),'DSI-1')
 
-    def test_missing_display_tool_keeps_configured_output(self):
+    def test_missing_display_tool_refuses_monitor_fallback(self):
         with patch.object(website.subprocess,'run',side_effect=FileNotFoundError):
-            self.assertEqual(website.touchscreen_output({}),website.OUTPUT)
+            with self.assertRaisesRegex(RuntimeError,'Cannot verify'):website.touchscreen_output({})
 
     def test_window_rule_moves_centers_then_fullscreens_without_duplicates(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -53,6 +53,9 @@ class PiScreenTests(unittest.TestCase):
                      patch.object(website.Path,'home',return_value=Path(tmp)), \
                      patch.object(website,'find_browser',return_value='/fake/chromium'), \
                      patch.object(website,'desktop_environment',return_value=env), \
+                     patch.object(website,'x11_touchscreen_geometry',return_value=('SPI-1',(1920,0,480,320))), \
+                     patch.object(website,'x11_app_windows',return_value=[]), \
+                     patch.object(website,'place_x11_window'), \
                      patch.object(website,'RESULTS',Mock()), \
                      patch.object(website,'ThreadingHTTPServer'), \
                      patch.object(website.subprocess,'Popen',return_value=process) as popen:
@@ -63,3 +66,19 @@ class PiScreenTests(unittest.TestCase):
                 self.assertIn('--user-data-dir='+str(Path(tmp)/'.config/tea-component-test'),command)
                 if platform=='linux':self.assertIn('--kiosk',command)
                 else:self.assertIn('--start-maximized',command)
+
+    def test_hdmi_only_session_is_rejected(self):
+        with patch.object(website.subprocess,'run',return_value=Mock(stdout='[{"name":"HDMI-A-1","enabled":true}]')):
+            with self.assertRaisesRegex(RuntimeError,'Refusing to use the monitor'):website.touchscreen_output({})
+
+    def test_x11_geometry_targets_panel_not_primary_monitor(self):
+        text='HDMI-1 connected primary 1920x1080+0+0\nSPI-1 connected 480x320+1920+0'
+        with patch.object(website.subprocess,'run',return_value=Mock(stdout=text)):
+            self.assertEqual(website.x11_touchscreen_geometry({}),('SPI-1',(1920,0,480,320)))
+
+    def test_x11_placement_uses_only_new_matching_window(self):
+        with patch.object(website,'x11_app_windows',return_value=['0x1','0x2']), \
+             patch.object(website.subprocess,'run') as run:
+            website.place_x11_window('tea-component-test',(1920,0,480,320),{},['0x1'])
+        self.assertTrue(all(call.args[0][3]=='0x2' for call in run.call_args_list))
+        self.assertIn(['wmctrl','-i','-r','0x2','-e','0,1920,0,480,320'],[call.args[0] for call in run.call_args_list])

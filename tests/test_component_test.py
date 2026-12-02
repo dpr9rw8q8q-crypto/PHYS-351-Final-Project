@@ -26,13 +26,17 @@ class ComponentTesterTests(unittest.TestCase):
         cases=[]
         d=settings('valve');d['pins']['pin']['number']=40;cases.append(d)
         d=settings('valve');d['seconds']=float('nan');cases.append(d)
-        d=settings('valve');d['seconds']=11;cases.append(d)
+        d=settings('valve');d['seconds']=100;cases.append(d)
         d=settings('distance');d['pins']['echo']=d['pins']['trig'].copy();cases.append(d)
         d=settings('distance','expander');cases.append(d)
         d=settings('dc','expander');cases.append(d)
         cases.append({'component':[]})
         for data in cases:
             with self.subTest(data=data),self.assertRaises(ValueError):tester.validate(data)
+
+    def test_duration_accepts_99_seconds(self):
+        data=settings('valve');data['seconds']=99
+        self.assertEqual(tester.validate(data)['seconds'],99)
 
     def test_expander_address_and_i2c_conflict(self):
         d=settings('stepper')

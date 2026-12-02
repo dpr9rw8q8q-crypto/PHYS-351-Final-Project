@@ -35,23 +35,14 @@ class MenuHandler(website.OrderRequestHandler):
 
 
 def launch(choice):
-    opener='open' if sys.platform=='darwin' else 'xdg-open'
     if choice in APPS:
-        # The menu's lock is separate from the hardware apps' shared lock.
-        subprocess.Popen([sys.executable,str(ROOT/'tools/pi_launcher.py'),APPS[choice]],
-                         cwd=ROOT,start_new_session=True)
-    elif choice=='logs':
-        folder=Path.home()/'.cache/bob-omb-tea'
-        folder.mkdir(parents=True,exist_ok=True)
-        subprocess.Popen([opener,str(folder)])
-    elif choice=='report':
-        folder=Path.home()/'.cache/bob-omb-tea'
-        folder.mkdir(parents=True,exist_ok=True)
-        path=folder/'gpio_report.log'
-        # Read-only report: write to a file and show it in the graphical viewer.
-        with path.open('w',encoding='utf-8') as output:
-            subprocess.run([sys.executable,str(ROOT/'tools/gpio_report.py')],cwd=ROOT,stdout=output,stderr=output)
-        subprocess.Popen([opener,str(path)])
+        command=[sys.executable,str(ROOT/'tools/pi_launcher.py'),APPS[choice]]
+    elif choice in ('logs','report'):
+        command=[sys.executable,str(ROOT/'tools/pi_launcher.py'),'tools/log_viewer.py']
+        if choice=='report':command.append('--report')
+    else:
+        raise ValueError('Choose an available app.')
+    subprocess.Popen(command,cwd=ROOT,start_new_session=True)
 
 
 def main():
