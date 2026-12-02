@@ -97,7 +97,7 @@ def main():
     try:
         sensor.setup_pins()
         val = sensor.read_distance()
-        print(f"Distance: {val:.2f} m")
+        print(f"Distance: {val} m")
     except KeyboardInterrupt:
         print("\nProgram ended.")
     finally:
