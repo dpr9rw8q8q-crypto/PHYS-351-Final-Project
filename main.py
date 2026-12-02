@@ -20,11 +20,15 @@ def main():
 
     # 1. Settings. Replace placeholder pins and calibrate the valve-open times.
     # GPIO Pins
+    # Ultrasonic Sensor
     SENSOR_TRIG_PIN = 16
     SENSOR_ECHO_PIN = 27
+    # DC Motor
     DC_MOTOR_PIN = 12
+    # Stepper Motor
     STEPPER_PINS = (4, 22, 13, 19)
     STEPPER_SLEEP_PIN = 26
+    # Solenoid Valve
     VALVE_WATER_PIN = expander(0) # expander channel
     VALVE_SYRUP1_PIN = expander(1)
     VALVE_SYRUP2_PIN = expander(2)
