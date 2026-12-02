@@ -602,3 +602,15 @@ Error Logs and GPIO Report now open in a dedicated browser viewer on the same Pi
 ### Component duration and Cancel
 
 Comp Test accepts **0.1 through 99 seconds**, both in the keypad and in the worker's validation. **Stop** interrupts the current test while keeping the tester open. **Cancel** (also available as **Cancel & close** in Details) interrupts a running test, attempts component shutdown, and closes the tester browser. The header × performs the same Cancel action.
+
+### Pi animation performance
+
+JScratch automatically uses a lighter rendering mode on Linux/Pi: native screen
+resolution, a 30 FPS simulation limit, and cached static SVG artwork. Mac previews
+keep the detailed 2x canvas. The layout, text positions, snow, and controls are the
+same. Static UI labels are cached; live progress text and values still update.
+Restart the website after updating the JScratch files. For a browser comparison,
+append `?quality=pi` or `?quality=high` to `/JScratch/canvas.html`.
+
+Run the rendering cache checks from the project folder with
+`node tests/test_jscratch_performance.cjs`.

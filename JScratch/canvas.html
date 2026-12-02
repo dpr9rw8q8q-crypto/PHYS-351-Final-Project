@@ -50,6 +50,19 @@ body{display:block;background:#000}
 <script src="js/tea-exit.js"></script>
 
 
+<!-- Pi uses native pixels; desktop previews retain the detailed 2x canvas.
+     Add ?quality=high or ?quality=pi to override automatic selection. -->
+<script>
+const teaQuality = new URLSearchParams(location.search).get("quality");
+const teaPiMode = teaQuality === "pi" || (teaQuality !== "high" && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent));
+const teaCanvas = document.getElementById("game-canvas");
+if (teaPiMode) {
+    teaCanvas.dataset.renderScale = "1";
+    teaCanvas.dataset.maxPixelRatio = "1";
+    teaCanvas.dataset.targetFps = "30";
+    teaCanvas.dataset.cacheSvg = "true";
+}
+</script>
 <script src="js/vendor/gifuct.js"></script>
 <script src="js/block-api.js"></script>
 <script src="js/back-process.js"></script>

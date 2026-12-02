@@ -82,9 +82,22 @@ function uiPaint(context,type,v,w,h,imageFrame){
     }
     context.restore();
 }
+// Static labels and snow need no repeated property resolution/JSON serialization.
+function uiHasReporter(value){
+    return !!value&&typeof value==="object"&&(!!value.type||Object.values(value).some(uiHasReporter));
+}
+function uiVisualData(owner,data){
+    owner._uiSnapshot=null;
+    owner._uiDynamic=uiHasReporter(data);
+    return new Proxy(data,{set(target,key,value){
+        if(target[key]===value)return true;
+        target[key]=value;owner._uiSnapshot=null;
+        owner._uiDynamic=uiHasReporter(target);return true;
+    }});
+}
 class UISprite extends Sprite{
     constructor(name,clone=false){
-        super(name,clone);this.costume="";this.isUI=true;this.uiType="box";this.uiData=uiDefaults("box");this.uiBindings=new Map();this.uiContexts=new Map();
+        super(name,clone);this.costume="";this.isUI=true;this.uiType="box";this.uiData=uiVisualData(this,uiDefaults("box"));this.uiBindings=new Map();this.uiContexts=new Map();
         this.uiContext=createScriptContext(clone?this:null);this.uiRevision=0;this.uiBaseWidth=100;this.uiBaseHeight=100;this._uiPreparing=false;this._uiKey=null;this._uiSnapshot=null;this._uiError="";
         for(const [dimension,base] of [["width","uiBaseWidth"],["height","uiBaseHeight"]])Object.defineProperty(this,dimension,{
             configurable:true,enumerable:true,get(){return this[base]*this.scale;},
@@ -117,7 +130,7 @@ class UISprite extends Sprite{
         if(key==="layer"&&previous!==this.layer)ENGINE.spriteOrderDirty=true;
     }
     applyDefinition(type,data,c){
-        this.uiType=type;this.uiData={...uiDefaults(type)};this.uiContext=c||createScriptContext();
+        this.uiType=type;this.uiData=uiVisualData(this,{...uiDefaults(type)});this.uiContext=c||createScriptContext();
         this.uiBindings.clear();this.uiContexts.clear();
         for(const [key,value] of Object.entries(data)){
             if(["id","type","_id","_handled"].includes(key)||value===undefined)continue;
@@ -132,6 +145,7 @@ class UISprite extends Sprite{
         this._uiPreparing=true;
         try{
             for(const [key,binding] of this.uiBindings)this.applyShared(key,resolveValue(binding.value,binding.context||this.uiContext));
+            if(this._uiSnapshot&&!this._uiDynamic)return;
             const values=Object.fromEntries(Object.entries(this.uiData).map(([key,value])=>[key,uiResolved(value,this.uiContexts.get(key)||this.uiContext)]));
             const dataKey=JSON.stringify([this.uiType,values],(_key,value)=>typeof value==="bigint"?String(value):typeof value==="number"&&!Number.isFinite(value)?String(value):value);
             if(this._uiSnapshot?.key===dataKey){this.updateSize();return;}
@@ -164,7 +178,7 @@ class UISprite extends Sprite{
         }catch(error){this.reportUIError(error);}
     }
     copyUIStateTo(clone){
-        clone.uiType=this.uiType;clone.uiData={...this.uiData};clone.uiContexts=new Map();clone.uiContext=createScriptContext(clone);clone.uiBindings=new Map([...this.uiBindings].map(([key,binding])=>[key,{value:binding.value,context:clone.uiContext}]));clone._uiKey=null;clone.prepareFrame();
+        clone.uiType=this.uiType;clone.uiData=uiVisualData(clone,{...this.uiData});clone.uiContexts=new Map();clone.uiContext=createScriptContext(clone);clone.uiBindings=new Map([...this.uiBindings].map(([key,binding])=>[key,{value:binding.value,context:clone.uiContext}]));clone._uiKey=null;clone.prepareFrame();
     }
     onDelete(){if(ML_UI.elements[this.name]===this){delete ML_UI.elements[this.name];const i=ML_UI.order.indexOf(this.name);if(i>=0)ML_UI.order.splice(i,1);}}
 }

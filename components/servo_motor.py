@@ -16,7 +16,8 @@ from .pins import Pin
 
 
 # Use a BCM GPIO number, or pass expander(0..15) from main.py.
-SOLENOID_PIN = 19
+SOLENOID_PIN = 15
+DURATION = 5
 
 
 class SolenoidValve:
@@ -58,7 +59,7 @@ def main():
     valve = SolenoidValve()
     try:
         valve.setup_pins(pin=SOLENOID_PIN)
-        valve.run(duration=1)  # HIGH for one second, then LOW.
+        valve.run(duration=DURATION)  # HIGH for one second, then LOW.
     finally:
         valve.close()
 

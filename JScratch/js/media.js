@@ -28,6 +28,15 @@ registerBlock("setGifAutoPlay",(b,c)=>configureRuntime({gifAutoPlay:mediaBoolean
 
 async function prepareImageAnimation(asset,path){
     imageMedia.set(asset.image,asset);
+    // Static SVG filters/gradients are painted once, then reused as a bitmap.
+    if(canvas.dataset.cacheSvg === "true" && /\.svg(?:$|[?#])/i.test(path)){
+        const image=asset.image,w=image.naturalWidth,h=image.naturalHeight;
+        if(w>0&&h>0&&w<=2048&&h<=2048){
+            const bitmap=document.createElement("canvas");bitmap.width=w;bitmap.height=h;
+            bitmap.getContext("2d").drawImage(image,0,0);
+            asset.frameProvider=()=>({source:bitmap,width:w,height:h,version:0});
+        }
+    }
     if(!/\.gif(?:$|[?#])/i.test(path)&&!/^data:image\/gif[;,]/i.test(path))return;
     const controller=new AbortController();
     const timeout=Number.isFinite(ENGINE.requestTimeout)?setTimeout(()=>controller.abort(),ENGINE.requestTimeout):null;

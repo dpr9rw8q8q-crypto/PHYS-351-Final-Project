@@ -1,0 +1,35 @@
+// Rendering-cache regressions; no browser or hardware is started.
+const {readFileSync}=require('node:fs');
+const vm=require('node:vm');
+const assert=require('node:assert/strict');
+const source=readFileSync('JScratch/js/ui.js','utf8').split('for(const key of UI_VISUAL_FIELDS)')[0];
+const context=vm.createContext({console});
+vm.runInContext(`
+let resolutions=0,score=1;
+const ENGINE={baseUnitScale:1,frameNumber:0};
+class Sprite { constructor(name){this.name=name;this.scale=1;} setScale(n){this.scale=n;} }
+const document={createElement:()=>({width:1,height:1,getContext:()=>({measureText:t=>({width:t.length*8})})})};
+const imageMedia=new WeakMap();
+const createScriptContext=()=>({});
+const resolveValue=v=>{resolutions++;return v&&v.type==='score'?score:v;};
+const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+const mediaBoolean=Boolean;
+const setSpriteCoordinateMode=()=>{};
+const reportRuntimeError=e=>{throw e;};
+${source}
+const label=new UISprite('label');
+label.applyDefinition('text',{text:'Water',size:20},{});
+const initial=label._uiSnapshot;
+for(let i=0;i<100;i++)label.prepareFrame();
+if(label._uiSnapshot!==initial)throw Error('Static label was recomputed');
+label.setUIProperty('text','Syrup 1');
+if(label._uiSnapshot.values.text!=='Syrup 1')throw Error('Text change was lost');
+label.setUIProperty('text',{type:'score'});
+score=2;label.prepareFrame();
+if(label._uiSnapshot.values.text!==2)throw Error('Live reporter stopped updating');
+label.applyDefinition('circle',{radius:2},{});
+if(label._uiSnapshot.width!==4)throw Error('New definition used old layout');
+label.width=10;label.prepareFrame();
+if(label._uiSnapshot.width!==10)throw Error('Width update was lost');
+`,context);
+console.log('PASS: static UI caching, changed labels, live bindings, redefinition, sizing');

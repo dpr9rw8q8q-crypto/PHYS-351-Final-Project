@@ -854,7 +854,8 @@ function resizeGame(){
     const deviceRatio=Number.isFinite(window.devicePixelRatio)&&window.devicePixelRatio>0?window.devicePixelRatio:1;
     const requestedScale=Number(canvas.dataset?.renderScale??1);
     const renderScale=Number.isFinite(requestedScale)&&requestedScale>0?requestedScale:1;
-    const pixelRatio=deviceRatio*renderScale;
+    const maxPixelRatio=Number(canvas.dataset?.maxPixelRatio)||Infinity;
+    const pixelRatio=Math.min(deviceRatio*renderScale,maxPixelRatio);
     ENGINE.pixelRatio=pixelRatio;ENGINE.displayWidth=w;ENGINE.displayHeight=h;ENGINE.displayScale=fit;
     // Logical units determine layout, never raster resolution. Render directly
     // at display/device resolution to avoid a coarse stage-sized intermediate.
@@ -1040,6 +1041,13 @@ function stepRuntime(){
 
 function gameLoop(timestamp){
     ENGINE.loopHandle=null;
+    // Throttle simulation together with drawing; skipped callbacks do no sprite work.
+    const targetFps=Number(canvas.dataset?.targetFps);
+    const frameInterval=targetFps>0?1000/targetFps:0;
+    if(frameInterval&&ENGINE.lastTime&&timestamp-ENGINE.lastTime<frameInterval-1){
+        if(ENGINE.running)ENGINE.loopHandle=requestAnimationFrame(gameLoop);
+        return;
+    }
     if(!ENGINE.lastTime)ENGINE.lastTime=timestamp;
     const dt=Math.min(100,Math.max(0,timestamp-ENGINE.lastTime));ENGINE.lastTime=timestamp;
     if(ENGINE.running&&!ENGINE.paused){ENGINE.clock+=dt;ENGINE.animationClock+=dt;}
