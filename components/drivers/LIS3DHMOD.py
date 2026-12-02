@@ -41,6 +41,15 @@ Additional Notes:
 - For multiple LIS3DH chips on a single master, they can share data and clock lines but should have distinct CS pins.
 """
 
+# Allow direct execution as well as package imports (python3 -m ...).
+if __package__ in (None, ""):
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    __package__ = "components.drivers"
+
+
 
 import smbus2
 import time

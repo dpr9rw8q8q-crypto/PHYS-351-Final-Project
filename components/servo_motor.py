@@ -1,5 +1,14 @@
 """HIGH/LOW control for an active-high solenoid valve driver."""
 
+# Allow direct execution as well as package imports (python3 -m ...).
+if __package__ in (None, ""):
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    __package__ = "components"
+
+
 from math import isfinite
 from time import sleep
 

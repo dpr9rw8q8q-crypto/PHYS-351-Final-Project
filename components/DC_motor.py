@@ -1,3 +1,11 @@
+# Allow direct execution as well as package imports (python3 -m ...).
+if __package__ in (None, ""):
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    __package__ = "components"
+
 from .pins import ExpanderPin, Pin, expander, pi_gpio, require_pi
 from time import sleep
 from math import isfinite

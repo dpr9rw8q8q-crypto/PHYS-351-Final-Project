@@ -3,6 +3,15 @@
 Made with assistance from ChatGPT 6.1 Sol
 """
 
+# Allow direct execution as well as package imports (python3 -m ...).
+if __package__ in (None, ""):
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    __package__ = "components"
+
+
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path

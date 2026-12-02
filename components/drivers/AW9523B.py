@@ -1,5 +1,14 @@
 """AW9523B GPIO helper and terminal test. Run python3 -m components.drivers.AW9523B --help."""
 
+# Allow direct execution as well as package imports (python3 -m ...).
+if __package__ in (None, ""):
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    __package__ = "components.drivers"
+
+
 import argparse
 
 ADDRESS = 0x58

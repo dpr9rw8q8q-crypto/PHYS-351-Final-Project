@@ -1,5 +1,14 @@
 """Adafruit #3350 RGB button control. Assisted by ChatGPT."""
 
+# Allow direct execution as well as package imports (python3 -m ...).
+if __package__ in (None, ""):
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    __package__ = "components"
+
+
 from time import sleep
 
 from .pins import Pin, expander
