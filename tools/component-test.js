@@ -108,3 +108,13 @@ $('stop').onclick=stop;$('log-stop').onclick=stop;
 $('details').onclick=()=>{$('log').hidden=false;$('log-output').textContent=latest||'No test yet.';};$('log-close').onclick=()=>{$('log').hidden=true;};
 $('quit').onclick=async()=>{try{await post('/api/quit');$('status').textContent='Closing…';}catch(error){showError(error);}};
 setInterval(async()=>{if(pending)return;try{const r=await fetch('/api/test/status',{cache:'no-store'});if(r.ok){const state=await r.json();if(state.running||running||state.output)update(state);}}catch(error){if(running)showError(new Error('Server disconnected. Check cached logs.'));}},500);
+
+// Mouse-only page navigation: a wheel or keyboard is never required.
+function scrollTestPanel(id, direction) {
+    const panel=id==='log-output'?$('log-output'):document.querySelector('main');
+    panel.scrollBy({top:direction*Math.max(80,panel.clientHeight*.7),behavior:'smooth'});
+}
+$('page-up').onclick=()=>scrollTestPanel('settings',-1);
+$('page-down').onclick=()=>scrollTestPanel('settings',1);
+$('log-up').onclick=()=>scrollTestPanel('log-output',-1);
+$('log-down').onclick=()=>scrollTestPanel('log-output',1);

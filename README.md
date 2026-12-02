@@ -576,3 +576,16 @@ With the present main.py, physical 3/5 are already the shared I2C bus, and physi
 Do not confuse physical pin 16 (BCM23) with `SENSOR_TRIG_PIN = 16`, which means BCM16 / physical pin 36. The full conditional list is saved in `Pin Connections.txt`.
 
 Native digital I/O tests now explicitly set the inactive output level before cleanup. RGB shutdown passes its configured inactive polarity, including active-low expander channels. These paths have dedicated regression checks in addition to the existing shared-main/demo and component tests.
+
+
+### All apps on the small Pi screen — no folder scrolling
+
+Open `shortcuts/00 All Apps.desktop` (shown as **00 All Apps**). This opens a fullscreen six-button menu sized for 480×320: **Tea Maker**, **Demo**, **Comp Test**, **Website Only**, **Error Logs**, and **GPIO Report**. All six fit without scrolling. The menu closes before opening your choice. Reopen **00 All Apps** to choose something else. Close a running hardware app before starting another.
+
+Move/copy the entire `shortcuts/` folder to the Pi desktop if desired, but leave `tools/` inside the project. Refresh the desktop shortcuts from this updated folder. The 00 prefix places the menu first when the file manager sorts by name, so you only need to reach that one icon. Allow launching / make executable with the file manager if prompted.
+
+Comp Test now explicitly requests a headerless Chromium app window using its own browser profile, separate from the ordering website. On the Pi it also uses kiosk mode and the same touchscreen targeting as website.py. On Mac it requests a maximized app window. Ordinary website.py/main.py/demo.py browser launch behavior is unchanged.
+
+Comp Test settings and results also have **↑ / ↓** buttons for mouse/touch scrolling without a wheel. The component-choice menu is condensed to fit the small screen. App-menu diagnostics use a graphical file manager or text viewer; no terminal window is opened.
+
+The menu uses `tools/app_menu.py` and `tools/app-menu.html` on local port 8018, with its own browser profile and launcher lock. Machine/tester apps retain their shared lock on port 8000. GPIO Report writes `~/.cache/bob-omb-tea/gpio_report.log` and opens that file in the system viewer.

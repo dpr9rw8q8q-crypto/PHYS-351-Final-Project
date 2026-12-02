@@ -245,7 +245,8 @@ def main():
     manager = TestManager()
     TestHandler.manager = manager
     try:
-        website.website_start(page='/tools/component-test.html',handler_class=TestHandler)
+        website.website_start(page='/tools/component-test.html',handler_class=TestHandler,
+                              app_mode=True,app_id='tea-component-test')
     finally:
         manager.close()
 

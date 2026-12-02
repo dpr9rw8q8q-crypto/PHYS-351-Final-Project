@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import Mock, patch
 import xml.etree.ElementTree as ET
@@ -42,3 +43,23 @@ class PiScreenTests(unittest.TestCase):
             self.assertEqual(rule[1].get('output'),'DSI-1')
             self.assertEqual(rule[2].get('policy'),'center')
             self.assertEqual(config.with_name('rc.xml.before-tea-maker').read_text(),original)
+
+    def test_component_test_uses_headerless_app_mode_and_its_own_profile(self):
+        for platform,env in [('darwin',{}),('linux',{'XDG_SESSION_TYPE':'x11'})]:
+            with self.subTest(platform=platform),tempfile.TemporaryDirectory() as tmp:
+                stop=threading.Event();stop.set()
+                process=Mock();process.poll.return_value=None
+                with patch.object(website.sys,'platform',platform), \
+                     patch.object(website.Path,'home',return_value=Path(tmp)), \
+                     patch.object(website,'find_browser',return_value='/fake/chromium'), \
+                     patch.object(website,'desktop_environment',return_value=env), \
+                     patch.object(website,'RESULTS',Mock()), \
+                     patch.object(website,'ThreadingHTTPServer'), \
+                     patch.object(website.subprocess,'Popen',return_value=process) as popen:
+                    website.website_start(page='/tools/component-test.html',stop_event=stop,
+                                          app_mode=True,app_id='tea-component-test')
+                command=popen.call_args.args[0]
+                self.assertIn('--app=http://localhost:8000/tools/component-test.html',command)
+                self.assertIn('--user-data-dir='+str(Path(tmp)/'.config/tea-component-test'),command)
+                if platform=='linux':self.assertIn('--kiosk',command)
+                else:self.assertIn('--start-maximized',command)

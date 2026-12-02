@@ -226,8 +226,9 @@ def touchscreen_output(env):
     return OUTPUT
 
 
-def configure_touchscreen_window(output=OUTPUT):
+def configure_touchscreen_window(output=OUTPUT, identifier=None):
     """Add one labwc window rule, keeping touch calibration and other settings."""
+    identifier = identifier or APP_ID
     config_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     config = config_home / "labwc" / "rc.xml"
     config.parent.mkdir(parents=True, exist_ok=True)
@@ -245,9 +246,9 @@ def configure_touchscreen_window(output=OUTPUT):
     if rules is None:
         rules = ET.SubElement(root, "windowRules")
     for rule in list(rules):
-        if rule.get("identifier") == APP_ID:
+        if rule.get("identifier") == identifier:
             rules.remove(rule)
-    rule = ET.SubElement(rules, "windowRule", identifier=APP_ID)
+    rule = ET.SubElement(rules, "windowRule", identifier=identifier)
     ET.SubElement(rule, "action", name="UnsetFullscreen")
     ET.SubElement(rule, "action", name="MoveToOutput", output=output)
     ET.SubElement(rule, "action", name="AutoPlace", policy="center")
@@ -282,10 +283,11 @@ def find_browser():
     raise RuntimeError("Install Chromium or Google Chrome to open the tea maker.")
 
 
-def website_start(on_order=None, stop_event=None, on_begin=None, *, page="/JScratch/canvas.html", handler_class=OrderRequestHandler):
+def website_start(on_order=None, stop_event=None, on_begin=None, *, page="/JScratch/canvas.html", handler_class=OrderRequestHandler, app_mode=False, app_id=None):
     if not (ROOT / "JScratch" / "canvas.html").is_file():
         raise RuntimeError("Keep website.py next to the JScratch folder.")
     stop_event = stop_event if stop_event is not None else threading.Event()
+    app_id = app_id or APP_ID
     browser = find_browser()
     on_mac = sys.platform == "darwin"
     env = os.environ.copy() if on_mac else desktop_environment()
@@ -301,22 +303,26 @@ def website_start(on_order=None, stop_event=None, on_begin=None, *, page="/JScra
         if not on_mac and env.get("XDG_SESSION_TYPE") == "wayland":
             try:
                 screen_output = touchscreen_output(env)
-                configure_touchscreen_window(screen_output)
+                configure_touchscreen_window(screen_output, app_id)
             except (OSError, RuntimeError, ET.ParseError, subprocess.SubprocessError) as error:
                 print("Optional touchscreen window rule skipped:", error, flush=True)
-        profile = Path.home() / ".config" / APP_ID
+        profile = Path.home() / ".config" / app_id
         if not (ROOT / page.lstrip("/")).is_file():
             raise RuntimeError(f"Missing menu page: {page}")
         url = f"http://{HOST}:{PORT}{page}"
         command = [
             browser,
-            f"--class={APP_ID}",
+            f"--class={app_id}",
             f"--user-data-dir={profile}",
             "--no-first-run",
             "--no-default-browser-check",
             "--disable-session-crashed-bubble",
             url,
         ]
+        if app_mode:
+            command[-1] = "--app=" + url
+            if on_mac:
+                command.insert(-1, "--start-maximized")
         if not on_mac:
             command.insert(1, "--ozone-platform=" + ("wayland" if env.get("XDG_SESSION_TYPE") == "wayland" else "x11"))
             command.insert(-1, "--new-window")

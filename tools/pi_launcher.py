@@ -58,7 +58,7 @@ def choose_python(project):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("script", choices=("main.py", "website.py", "demo.py", "tools/component_test.py"))
+    parser.add_argument("script", choices=("main.py", "website.py", "demo.py", "tools/component_test.py", "tools/app_menu.py"))
     parser.add_argument("--check", action="store_true", help="print paths without running the project")
     args = parser.parse_args()
     project = Path(__file__).resolve().parents[1]
@@ -79,7 +79,8 @@ def main():
     state_dir.mkdir(parents=True, exist_ok=True)
     log_path = state_dir / (Path(args.script).stem + ".log")
     # All program shortcuts share a lock so they cannot both take port 8000.
-    with (state_dir / "launcher.lock").open("a") as lock:
+    lock_name = "app-menu.lock" if args.script == "tools/app_menu.py" else "launcher.lock"
+    with (state_dir / lock_name).open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
