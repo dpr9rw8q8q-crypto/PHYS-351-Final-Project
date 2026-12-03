@@ -15,26 +15,36 @@ if __package__ in (None, ""):
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import Optional
 
-from .drivers.AW9523B import ADDRESS, ADDRESSES, AW9523B
+from .drivers.AW9523B import ADDRESSES, AW9523B, auto_address
 
 
 @dataclass(frozen=True)
 class ExpanderPin:
     number: int
-    address: int
+    address: Optional[int]
 
 
-def expander(number, *, address=ADDRESS):
+def expander(number, *, address=None):
+    """Declare a channel; omit address to detect the sole AW9523 at first use.
+
+    Declarations never access hardware. If multiple boards are connected, give
+    every board an explicit address, e.g. expander(1, address=0x59).
+    """
     if type(number) is not int or not 0 <= number <= 15:
         raise ValueError("Use an expander pin from 0 to 15.")
-    if address not in ADDRESSES:
+    if address is not None and (type(address) is not int or address not in ADDRESSES):
         raise ValueError("Use an AW9523B address from 0x58 to 0x5B.")
     return ExpanderPin(number, address)
 
 
 @lru_cache(maxsize=None)
 def _board(address):
+    # Cache one automatic choice for this process, and reuse the same driver
+    # as explicit assignments to that address. Never reset an already used board.
+    if address is None:
+        return _board(auto_address())
     board = AW9523B()
     board.setup_pins(address)
     return board
@@ -67,6 +77,11 @@ def check_pin_assignments(**signals):
         for value in assignment if isinstance(assignment, (tuple, list)) else (assignment,):
             if not isinstance(value, ExpanderPin):
                 require_pi(value, name)
+            if isinstance(value, ExpanderPin):
+                for other, owner in used.items():
+                    if (isinstance(other, ExpanderPin) and other.number == value.number
+                            and (other.address is None or value.address is None)):
+                        raise ValueError(f'Pin conflict: {name} and {owner} may use the same expander channel. Use distinct channels or explicit board addresses.')
             if value in used:
                 raise ValueError(f"Pin conflict: {name} and {used[value]} both use {value}.")
             used[value] = name

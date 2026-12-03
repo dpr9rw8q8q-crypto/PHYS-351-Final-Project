@@ -112,6 +112,12 @@ The first section contains the values you are most likely to adjust.
 
 The sensor and motor pin numbers are **BCM GPIO numbers**. The valve channels are **AW9523B expander channels**, not Pi GPIO numbers. For example, `expander(0)` means channel 0 on the expander.
 
+`expander(1)` automatically finds the single connected AW9523 when the pin is first initialized. It checks chip ID `0x23` at addresses `0x58`–`0x5B` without resetting outputs during discovery. Declaring pins does not access hardware. The detected board is cached for the process and shared with explicit assignments to the same address; restart the program after changing its address or connected boards. With multiple boards, use explicit addresses for each one, e.g. `expander(1, address=0x59)`. Missing or ambiguous boards produce an error rather than choosing one arbitrarily.
+
+Connect with power off: **VIN → Pi 3.3 V (physical pin 1), GND → pin 6, SDA → GPIO2 (pin 3), SCL → GPIO3 (pin 5)**. INT and RST can remain disconnected on this breakout. Enable I2C with `sudo raspi-config` → Interface Options → I2C. Install `adafruit-blinka` and `adafruit-circuitpython-aw9523` in the Python environment used by the app. See [Adafruit's wiring/library guide](https://learn.adafruit.com/adafruit-aw9523-gpio-expander-and-led-driver/python-circuitpython) and [Raspberry Pi configuration](https://www.raspberrypi.com/documentation/computers/configuration.html).
+
+From the repository root, `python3 -m components.drivers.AW9523B detect` identifies boards without changing outputs. Terminal `read`/`write` commands also auto-detect by default; for example, `python3 -m components.drivers.AW9523B write 1 1` sets channel 1 HIGH and `python3 -m components.drivers.AW9523B write 1 0` sets it LOW. Read/write commands initialize the board and can reset other channel modes, so stop the app before using them.
+
 You can change a valve assignment directly to a BCM GPIO number, for example `VALVE_WATER_PIN = 21`. Setup uses the assignment as written; do not wrap it in another `expander(...)` call.
 
 ### Timing settings
@@ -501,11 +507,15 @@ These settings apply to main, demo, and website-only shortcuts because all use t
 
 ### Touchscreen component tester
 
+Opening a component's settings or changing its selected pins now claims its output pins and holds them LOW immediately, on both BCM GPIO and AW9523 expander channels. Run Test stays disabled until that preparation succeeds. Only Run activates the test; completion or Stop restores the LOW idle outputs while the component settings remain open. Returning to the component list or closing the tester writes LOW before releasing its selected outputs. Do not run another hardware app alongside the tester.
+
+Inputs (ultrasonic echo, RGB button, and digital Read input) are never driven LOW or HIGH. Ultrasonic trigger pulses, DC PWM/duty, RGB color selection, and stepper sequencing still operate normally during Run; Run does not force all motor signals HIGH together. The tester uses active-HIGH RGB control to keep electrical LOW as its idle level. The shared RGB driver still supports active-LOW wiring outside this tester.
+
 Copy `shortcuts/comp test.desktop` to the Pi desktop and allow launching if prompted. Keep the whole repository, including `tools/` and `components/`, together. The shortcut opens a fullscreen Chromium menu without a terminal. Close the tea-maker/demo first; the program shortcuts share a lock to prevent simultaneous hardware use.
 
 1. Choose **Solenoid valve**, **DC motor**, **Stepper motor**, **Ultrasonic sensor**, **RGB light / button**, **Accelerometer**, or **GPIO / AW9523**.
 2. Tap a number to open the on-screen keypad. Tap digits, then **Done**. No keyboard is required.
-3. **BCM** means a native Pi GPIO number (0–27), not a physical header position. Each pin has **Pi GPIO** and **Expander** buttons. Choose **Expander**, then tap its channel number to enter 0–15. Tap an expander address to cycle 0x58–0x5B. Ultrasonic signals require native GPIO. LIS3DH uses I²C on BCM 2/3 with address 0x18 or 0x19.
+3. **BCM** means a native Pi GPIO number (0–27), not a physical header position. Each pin has **Pi GPIO** and **Expander** buttons. Choose **Expander**, then tap its channel number to enter 0–15. Expander addresses default to **Auto**, using the shared `expander(n)` detection. With multiple boards, tap **Auto** to cycle through explicit addresses 0x58–0x5B and choose one listed in the error. Ultrasonic signals require native GPIO. LIS3DH uses I²C on BCM 2/3 with address 0x18 or 0x19.
 4. Adjust duration (maximum 99 seconds), motor duty/frequency, step count/direction, RGB color, optional button, or digital input/output mode as appropriate.
 5. Press **Run Test**. **Details** shows readings, tracebacks, and cleanup messages. **Stop** interrupts the test and attempts output shutdown; **×** stops an active test and closes the tester.
 

@@ -1,0 +1,89 @@
+// Exercise menu requests and control gating without real GPIO or a browser.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+class Element {
+    constructor(){this.children=[];this.dataset={};this.hidden=false;this.innerHTML='';}
+    set innerHTML(html){
+        this.html=html;
+        this.buttons=[...html.matchAll(/<button\b([^>]*)>/g)].map(match=>{
+            const button=new Element();
+            for(const [,key,value] of match[1].matchAll(/data-([\w-]+)="([^"]*)"/g))button.dataset[key]=value;
+            return button;
+        });
+    }
+    get innerHTML(){return this.html;}
+    append(child){this.children.push(child);}
+    querySelectorAll(selector){
+        const name=selector.match(/^\[data-(.+)\]$/)?.[1];
+        return name?this.buttons.filter(button=>name in button.dataset):this.children;
+    }
+}
+async function main(){
+    const elements=new Map(),requests=[];
+    let response=null, failPrepare=false, poll;
+    const context=vm.createContext({
+        document:{getElementById:id=>{
+            if(!elements.has(id))elements.set(id,new Element());
+            return elements.get(id);
+        },createElement:()=>new Element()},
+        setInterval:fn=>{poll=fn;},
+        fetch:async(url,options)=>{
+            requests.push({url,data:options?.body?JSON.parse(options.body):null});
+            if(response)return response;
+            const failed=url.endsWith('/prepare')&&failPrepare;
+            return {ok:!failed,status:failed?400:200,json:async()=>failed?{error:'GPIO busy'}:{running:url.endsWith('/start'),prepared:!url.endsWith('/start'),status:'Ready · outputs LOW'}};
+        }
+    });
+    const run=code=>vm.runInContext(code,context);
+    const flush=()=>new Promise(resolve=>setImmediate(resolve));
+    const get=id=>elements.get(id);
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../tools/component-test.js'),'utf8'),context);
+    run("select('valve')");
+    assert.equal(requests[0].url,'/api/test/prepare');
+    assert(get('start').disabled);
+    await flush();
+    assert(!get('start').disabled);
+    // A pin edit must prepare again and cannot launch a test in parallel.
+    const expander=get('settings').querySelectorAll('[data-source]').find(b=>b.dataset.type==='expander');
+    let finish;
+    response=new Promise(resolve=>{finish=resolve;});
+    expander.onclick();
+    assert(get('start').disabled);
+    const count=requests.length;
+    await get('start').onclick();
+    assert.equal(requests.length,count);
+    assert.equal(requests.at(-1).data.pins.pin.type,'expander');
+    assert.equal(requests.at(-1).data.pins.pin.address,null);
+    assert(get('settings').innerHTML.includes('>Auto</button>'));
+    finish({ok:true,status:200,json:async()=>({running:false,prepared:true,status:'Ready · outputs LOW'})});
+    await flush();response=null;
+    // Explicit selection remains available when multiple boards are connected.
+    get('settings').querySelectorAll('[data-address]')[0].onclick();
+    await flush();
+    assert.equal(requests.at(-1).data.pins.pin.address,0x58);
+    await get('start').onclick();
+    assert.equal(requests.at(-1).url,'/api/test/start');
+    assert(get('settings').disabled);
+    run('running=false');
+    await poll(); // completed worker restores menu outputs and enables Run
+    assert(!get('start').disabled);
+    await get('back').onclick();
+    assert.equal(requests.at(-1).url,'/api/test/release');
+    assert(get('settings').hidden);
+    assert(get('start').disabled);
+    // Failed GPIO preparation permits editing but never enables Run.
+    failPrepare=true;
+    run("select('stepper')");await flush();
+    assert(get('start').disabled);
+    assert(!get('settings').disabled);
+    assert.equal(get('status').textContent,'GPIO busy');
+    const previous=requests.length;
+    await get('start').onclick();
+    assert.equal(requests.length,previous);
+    // A later status poll must not hide the failed preparation.
+    await poll();assert(get('start').disabled);
+    console.log('Component menu: preparation, pin changes, Run gating, completion, Back, and hardware errors passed.');
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});

@@ -1,4 +1,4 @@
-"""Touchscreen component tester. No hardware is accessed until Run Test is pressed."""
+"""Touchscreen component tester. Selected outputs are held LOW in settings; Run activates the component."""
 import json
 import os
 from pathlib import Path
@@ -18,7 +18,7 @@ PIN_FIELDS = {'valve':['pin'], 'dc':['pin'], 'stepper':['a1','a2','b1','b2','sle
               'distance':['trig','echo'], 'rgb':['red','green','blue'], 'acceleration':[], 'io':['pin']}
 
 
-def validate(data):
+def validate(data, *, preparing=False):
     if not isinstance(data, dict) or not isinstance(data.get('component'),str) or data.get('component') not in COMPONENTS:
         raise ValueError('Choose a component.')
     kind = data['component']
@@ -32,6 +32,8 @@ def validate(data):
         raise ValueError('Invalid switch setting.')
     result['button'] = data.get('button',False)
     result['active_high'] = data.get('active_high',True)
+    if kind=='rgb' and not result['active_high']:
+        raise ValueError('The component tester uses active-HIGH RGB outputs so idle is LOW.')
     fields = PIN_FIELDS[kind] + (['button'] if kind=='rgb' and result['button'] else [])
     supplied = data.get('pins',{})
     if not isinstance(supplied,dict):
@@ -45,12 +47,14 @@ def validate(data):
         n = pin.get('number')
         if type(n) is not int or not 0 <= n <= (27 if source=='gpio' else 15):
             raise ValueError(f'{name}: use BCM 0–27 or expander channel 0–15.')
-        address = pin.get('address',88)
-        if type(address) is not int or address not in range(88,92):
-            raise ValueError('Expander address must be 0x58–0x5B.')
+        address = pin.get('address')
+        if address is not None and (type(address) is not int or address not in range(88,92)):
+            raise ValueError('Expander address must be Auto or 0x58–0x5B.')
         if kind=='distance' and source!='gpio':
             raise ValueError('Ultrasonic trigger and echo require native BCM GPIO.')
         key = (source, address if source=='expander' else None, n)
+        if source=='expander' and any(old[0]=='expander' and old[2]==n and (old[1] is None or address is None) for old in used):
+            raise ValueError('Each signal must use a different channel; choose explicit addresses when using multiple expanders.')
         if key in used:
             raise ValueError('Each signal must use a different pin.')
         used.add(key)
@@ -61,7 +65,7 @@ def validate(data):
     result['duty'] = number('duty',0,100,50)
     result['frequency'] = number('frequency',1,1000,100)
     result['steps'] = number('steps',1,1000,200,True)
-    if kind=='dc' and result['pins']['pin']['type']=='expander' and result['duty'] not in (0,100):
+    if not preparing and kind=='dc' and result['pins']['pin']['type']=='expander' and result['duty'] not in (0,100):
         raise ValueError('Expander DC control supports 0% or 100%; use GPIO for PWM.')
     result['address'] = number('address',24,25,24,True)
     result['color'] = data.get('color','blue')
@@ -72,6 +76,26 @@ def validate(data):
     if result['direction'] not in ('cw','ccw') or result['mode'] not in ('pulse','read'):
         raise ValueError('Invalid test option.')
     return result
+
+
+def pin_assignment(item):
+    from components.pins import expander
+    return item['number'] if item['type']=='gpio' else expander(item['number'], address=item['address'])
+
+
+def input_assignments(data):
+    kind = data['component']
+    names = (['echo'] if kind=='distance' else ['button'] if kind=='rgb' and data['button'] else
+             ['pin'] if kind=='io' and data['mode']=='read' else [])
+    return [pin_assignment(data['pins'][name]) for name in names]
+
+
+def output_assignments(data):
+    """Return only outputs: never drive echo, button, read-input, or I2C pins."""
+    kind = data['component']
+    names = (['trig'] if kind=='distance' else [] if kind=='acceleration' or
+             (kind=='io' and data['mode']=='read') else PIN_FIELDS[kind])
+    return [pin_assignment(data['pins'][name]) for name in names]
 
 
 def run_test(data):
@@ -157,15 +181,85 @@ class TestManager:
         self.process = None
         self.lock = threading.Lock()
         self.stopping = False
+        self.idle_pins = {}
+        self.idle_inputs = {}
+        self.selection = None
+        self.restore_pending = False
+        self.idle_error = None
         self.log_path = log_path or Path.home()/'.cache/bob-omb-tea/component_test-last.log'
+
+    def _running(self):
+        return self.process is not None and self.process.poll() is None
+
+    def _release_idle(self):
+        pins = [*self.idle_pins.values(), *self.idle_inputs.values()]
+        self.idle_pins, self.idle_inputs = {}, {}
+        error = None
+        for pin in pins:
+            try:
+                pin.close(value=False)
+            except Exception as problem:
+                error = error or problem
+        if error is not None:
+            raise RuntimeError(f'Cannot release idle outputs: {error}') from error
+
+    def _hold_low(self, data):
+        from components.pins import Pin
+        assignments = output_assignments(data)
+        inputs = input_assignments(data)
+        # Retain already claimed pins, so ordinary menu edits never release them.
+        try:
+            for owned, wanted in ((self.idle_pins, assignments), (self.idle_inputs, inputs)):
+                for key in list(owned):
+                    if key not in wanted:
+                        owned[key].close(value=False)
+                        del owned[key]
+            for assignment in assignments:
+                if assignment not in self.idle_pins:
+                    self.idle_pins[assignment] = Pin(assignment, output=True, initial=False)
+                self.idle_pins[assignment].write(False)
+            for assignment in inputs:
+                if assignment not in self.idle_inputs:
+                    self.idle_inputs[assignment] = Pin(assignment, output=False)
+        except Exception as error:
+            self._release_idle()
+            raise RuntimeError(f'Cannot hold selected outputs LOW: {error}') from error
+
+    def prepare(self, data):
+        data = validate(data, preparing=True)
+        with self.lock:
+            if self._running():
+                raise ValueError('A test is still running. Press Stop and wait for cleanup.')
+            self.restore_pending = False
+            self.selection = None
+            self.idle_error = None
+            try:
+                self._hold_low(data)
+            except Exception as error:
+                self.idle_error = str(error)
+                raise
+            self.selection = data
+
+    def release(self):
+        with self.lock:
+            if self._running():
+                raise ValueError('A test is still running. Press Stop and wait for cleanup.')
+            self.selection = None
+            self.restore_pending = False
+            self.idle_error = None
+            self._release_idle()
 
     def start(self, data):
         data = validate(data)
         with self.lock:
             if self.process is not None and self.process.poll() is None:
                 raise ValueError('A test is still running. Press Stop and wait for cleanup.')
+            if self.selection != data or self.idle_error:
+                raise ValueError('Prepare the selected pins LOW before running the test.')
             self.log_path.parent.mkdir(parents=True,exist_ok=True)
             with self.log_path.open('w',encoding='utf-8') as log:
+                self._release_idle()
+                self.restore_pending = True
                 self.process = subprocess.Popen([sys.executable,'-u','-m','tools.component_test','--worker',json.dumps(data)],
                     cwd=ROOT,stdout=log,stderr=log)
             self.stopping = False
@@ -181,13 +275,25 @@ class TestManager:
         with self.lock:
             code = self.process.poll() if self.process is not None else None
             running = self.process is not None and code is None
+            if not running and self.restore_pending:
+                self.restore_pending = False
+                try:
+                    self._hold_low(self.selection)
+                    self.idle_error = None
+                except Exception as error:
+                    self.idle_error = str(error)
             state = ('Stopping…' if self.stopping else 'Running') if running else 'Ready' if self.process is None else 'Error — see details' if code!=0 else 'Stopped' if self.stopping else 'Completed'
+            if self.idle_error:
+                state = self.idle_error
+            elif not running and self.selection is not None:
+                state += ' · outputs LOW' if self.idle_pins else ' · inputs only'
             output = ''
             if self.process is not None and self.log_path.exists():
                 with self.log_path.open('rb') as log:
                     log.seek(max(0,self.log_path.stat().st_size-16000))
                     output = log.read().decode('utf-8',errors='replace')
-            return {'running':running,'status':state,'output':output}
+            return {'running':running,'status':state,'output':output,
+                    'prepared':self.selection is not None and not self.idle_error and not running}
 
     def close(self):
         self.stop()
@@ -197,6 +303,7 @@ class TestManager:
             except subprocess.TimeoutExpired:
                 self.process.terminate()
                 self.process.wait(timeout=5)
+        self.release()
 
 
 class TestHandler(website.OrderRequestHandler):
@@ -225,19 +332,22 @@ class TestHandler(website.OrderRequestHandler):
         if self.path=='/api/quit':
             self.manager.stop()
             return super().do_POST()
-        if self.path not in ('/api/test/start','/api/test/stop'):
+        if self.path not in ('/api/test/start','/api/test/stop','/api/test/prepare','/api/test/release'):
             self.send_error(404)
             return
         try:
-            if self.path.endswith('/start'):
+            if self.path.endswith(('/start','/prepare')):
                 length = int(self.headers.get('Content-Length','0'))
                 if not 0<length<=8192:
                     raise ValueError('Invalid test settings.')
-                self.manager.start(json.loads(self.rfile.read(length)))
+                action = self.manager.start if self.path.endswith('/start') else self.manager.prepare
+                action(json.loads(self.rfile.read(length)))
+            elif self.path.endswith('/release'):
+                self.manager.release()
             else:
                 self.manager.stop()
             self.json_response(self.manager.status())
-        except (ValueError, OSError) as error:
+        except (ValueError, OSError, RuntimeError, ImportError) as error:
             self.json_response({'error':str(error)},400)
 
 

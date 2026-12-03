@@ -10,6 +10,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+# Import before patch.dict(sys.modules): restoring that dictionary must not
+# discard newly imported drivers while leaving stale package attributes.
+from components import servo_motor, DC_motor, stepper_motor
 from tools import component_test as tester
 from tools.demo_hardware import DemoGPIO, DemoExpander, DemoLGPIO
 
@@ -94,7 +97,8 @@ class ComponentTesterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             manager=tester.TestManager(Path(tmp)/'result.log')
             process=Mock();process.poll.return_value=None
-            with patch.object(tester.subprocess,'Popen',return_value=process) as popen:
+            with patch.object(tester.subprocess,'Popen',return_value=process) as popen, patch('components.pins.Pin'):
+                manager.prepare(settings('valve'))
                 manager.start(settings('valve'))
                 command=popen.call_args.args[0]
                 self.assertEqual(command[1:5],['-u','-m','tools.component_test','--worker'])
@@ -103,4 +107,133 @@ class ComponentTesterTests(unittest.TestCase):
                 manager.stop();manager.stop()
             process.send_signal.assert_called_once_with(signal.SIGINT)
             process.poll.return_value=0
-            self.assertFalse(manager.status()['running'])
+            with patch('components.pins.Pin'):
+                self.assertFalse(manager.status()['running'])
+                manager.close()
+
+
+class IdleOutputTests(unittest.TestCase):
+    def test_menu_claims_only_outputs_low_on_both_boards_and_releases_on_back(self):
+        for kind in tester.COMPONENTS:
+            for source in ('gpio', 'expander'):
+                if kind=='distance' and source=='expander':
+                    continue
+                with self.subTest(kind=kind, source=source):
+                    data=settings(kind)
+                    if source=='expander':
+                        for number, pin in enumerate(data['pins'].values()):
+                            pin.update(type=source, number=number)
+                    manager=tester.TestManager()
+                    with patch('components.pins.Pin') as pin_class:
+                        manager.prepare(data)
+                        expected=0 if kind=='acceleration' else 1 if kind=='distance' else len(tester.PIN_FIELDS[kind])
+                        self.assertEqual(sum(call.kwargs.get('output') for call in pin_class.call_args_list), expected)
+                        for call in pin_class.call_args_list:
+                            self.assertEqual(call.kwargs, {'output':True,'initial':False} if call.kwargs['output'] else {'output':False})
+                        pin_class.return_value.write.assert_not_called() if not expected else pin_class.return_value.write.assert_called_with(False)
+                        self.assertTrue(manager.status()['prepared'])
+                        manager.release()
+                        self.assertFalse(manager.status()['prepared'])
+                        self.assertEqual(manager.idle_pins,{})
+                        if expected:
+                            pin_class.return_value.close.assert_called_with(value=False)
+
+    def test_read_mode_and_optional_button_are_never_driven(self):
+        data=settings('io');data['mode']='read'
+        manager=tester.TestManager()
+        with patch('components.pins.Pin') as pin_class:
+            manager.prepare(data)
+            pin_class.assert_called_once_with(0,output=False)
+            pin_class.return_value.write.assert_not_called()
+            manager.release()
+            pin_class.reset_mock()
+            data=settings('rgb');data['button']=True
+            data['pins']['button']={'type':'gpio','number':5}
+            manager.prepare(data)
+            self.assertEqual([call.args[0] for call in pin_class.call_args_list],[6,16,20,5])
+            self.assertEqual(pin_class.call_args_list[-1].kwargs,{'output':False})
+            manager.release()
+
+    def test_same_pins_remain_claimed_across_settings_edits(self):
+        manager=tester.TestManager();data=settings('valve')
+        with patch('components.pins.Pin') as pin_class:
+            manager.prepare(data)
+            data['seconds']=2
+            manager.prepare(data)
+            pin_class.assert_called_once_with(21,output=True,initial=False)
+            pin_class.return_value.close.assert_not_called()
+            data['pins']['pin']['number']=22
+            manager.prepare(data)
+            self.assertEqual(pin_class.call_count,2)
+            pin_class.return_value.close.assert_called_once_with(value=False)
+            manager.release()
+
+    def test_run_releases_idle_then_reclaims_low_after_completion_stop_or_error(self):
+        for code, stopping in ((0,False),(0,True),(1,False)):
+            with self.subTest(code=code,stopping=stopping), tempfile.TemporaryDirectory() as tmp:
+                manager=tester.TestManager(Path(tmp)/'test.log')
+                data=settings('io')
+                process=Mock();process.poll.return_value=None
+                with patch('components.pins.Pin') as pin_class, patch.object(tester.subprocess,'Popen',return_value=process):
+                    manager.prepare(data)
+                    manager.start(data)
+                    pin_class.return_value.close.assert_called_once_with(value=False)
+                    self.assertEqual(manager.idle_pins,{})
+                    with self.assertRaisesRegex(ValueError,'still running'):
+                        manager.prepare(settings('valve'))
+                    if stopping:manager.stop()
+                    process.poll.return_value=code
+                    state=manager.status()
+                    self.assertFalse(state['running'])
+                    self.assertTrue(state['prepared'])
+                    self.assertIn('outputs LOW',state['status'])
+                    self.assertEqual(pin_class.call_count,2)
+                    pin_class.return_value.write.assert_called_with(False)
+                    manager.close()
+
+    def test_partial_preparation_failure_cleans_up_and_blocks_run(self):
+        manager=tester.TestManager();data=settings('stepper')
+        pin=Mock()
+        with patch('components.pins.Pin',side_effect=[pin,OSError('GPIO busy')]):
+            with self.assertRaisesRegex(RuntimeError,'Cannot hold selected outputs LOW'):
+                manager.prepare(data)
+        pin.close.assert_called_once_with(value=False)
+        self.assertFalse(manager.status()['prepared'])
+        with self.assertRaisesRegex(ValueError,'Prepare'):
+            manager.start(data)
+        manager.close()
+
+    def test_expander_channels_idle_low_then_high_only_during_run(self):
+        for source in ('gpio','expander'):
+            for number in range(16):
+                gpio,board=DemoGPIO(),DemoExpander()
+                data=settings('io');data['pins']['pin'].update(type=source,number=number)
+                manager=tester.TestManager()
+                def level():
+                    return bool(gpio.levels[number]) if source=='gpio' else board.get_pin(number).value
+                with self.subTest(source=source,number=number), patch('components.pins.pi_gpio',return_value=gpio), patch('components.pins._board',return_value=board):
+                    manager.prepare(data)
+                    self.assertFalse(level())
+                    # This is the same ownership handoff used by start(), with
+                    # the worker run inline so its physical output is observable.
+                    manager._release_idle()
+                    with patch.object(tester.time,'sleep',side_effect=lambda seconds:self.assertTrue(level())):
+                        tester.run_test(tester.validate(data))
+                    manager.restore_pending=True
+                    self.assertTrue(manager.status()['prepared'])
+                    self.assertFalse(level())
+                    manager.release()
+
+    def test_prepare_allows_expander_dc_menu_before_duty_is_chosen(self):
+        data=settings('dc','expander')
+        with patch('components.pins.Pin'):
+            manager=tester.TestManager();manager.prepare(data)
+            self.assertTrue(manager.status()['prepared'])
+            with self.assertRaisesRegex(ValueError,'0% or 100%'):
+                manager.start(data)
+            manager.release()
+
+    def test_rgb_active_low_is_rejected_to_preserve_low_idle(self):
+        data=settings('rgb');data['active_high']=False
+        with self.assertRaisesRegex(ValueError,'active-HIGH'):
+            tester.validate(data,preparing=True)

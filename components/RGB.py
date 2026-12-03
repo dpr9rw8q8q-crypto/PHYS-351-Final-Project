@@ -14,10 +14,10 @@ from time import sleep
 from .pins import Pin, expander
 
 # BCM GPIO numbers or expander(0..15). RGB pins drive MOSFET gates.
-RGB_RED_PIN = 6
-RGB_GREEN_PIN = 16
-RGB_BLUE_PIN = 20
-BUTTON_PIN = 5
+RGB_RED_PIN = expander(1)
+RGB_GREEN_PIN = expander(2)
+RGB_BLUE_PIN = expander(3)
+BUTTON_PIN = expander(4)
 RGB_ACTIVE_HIGH = True  # HIGH at the gate pulls the ring cathode LOW.
 
 
