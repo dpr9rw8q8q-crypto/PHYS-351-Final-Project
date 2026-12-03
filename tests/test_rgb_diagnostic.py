@@ -70,4 +70,4 @@ class RGBButtonUpdateTests(unittest.TestCase):
         light.channels=[Mock(write=lambda value,n=n:events.append((n,value))) for n in range(3)]
         light.set_color('blue');events.clear()
         light.set_color('green')
-        self.assertLess(events.index((2,True)),events.index((1,False)))
+        self.assertEqual(events,[(2,True),(1,False)])  # The unchanged red channel needs no I2C write.

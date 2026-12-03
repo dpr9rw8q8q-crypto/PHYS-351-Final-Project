@@ -22,7 +22,7 @@ BUTTON_PIN = expander(4)
 RGB_ACTIVE_HIGH = False  # False for direct common-anode cathodes; True for active-HIGH drivers.
 RGB_IDLE_COLOR = "green"
 RGB_PRESSED_COLOR = "blue"
-RGB_POLL_INTERVAL = 0.01
+RGB_POLL_INTERVAL = 0.005
 
 
 class RGBLight:
@@ -73,10 +73,12 @@ class RGBLight:
         color = color.lower()
         if color == self._color:
             return
+        previous = self.COLORS.get(self._color)
         self._color = None
-        # Switch unwanted channels off before lighting the new color, avoiding
-        # a brief mixed-color flash during the separate I2C writes.
-        channels = list(zip(self.channels, self.COLORS[color]))
+        # Update only changed channels, switching old colors off first.
+        channels = [(pin, enabled) for index, (pin, enabled) in
+                    enumerate(zip(self.channels, self.COLORS[color]))
+                    if previous is None or previous[index] != enabled]
         for pin, enabled in sorted(channels, key=lambda item: item[1]):
             pin.write(bool(enabled) == self.active_high)
         self._color = color
