@@ -24,24 +24,32 @@ function select(key){
     choice=key;
     config=JSON.parse(JSON.stringify(defaults[key]));
     $('menu').hidden=true; $('settings').hidden=false; $('back').hidden=false;
+    $('hint').hidden=key==='rgb';$('expander-help').hidden=key==='rgb';
     $('title').textContent=catalog[key].title; $('start').disabled=false;
     $('status').textContent='Setting selected outputs inactive…'; render();
 }
 function numeric(name,current,pin=false){
     const assignment=pin?config.pins[name]:null;
     const expander=assignment?.type==='expander';
-    const source=pin&&choice!=='distance'?`<div class="row pin-source" role="group" aria-label="${labels[name]} board">${[['gpio','Pi GPIO'],['expander','Expander']].map(([type,title])=>`<button type="button" class="source ${assignment.type===type?'selected':''}" data-source="${name}" data-type="${type}" aria-pressed="${assignment.type===type}">${title}</button>`).join('')}</div>`:'';
-    return `<div class="field"><label>${labels[name]}${pin?` · ${expander?'channel 0–15':'BCM 0–27'}`:''}</label>${source}<div class="row"><button type="button" class="number" data-number="${name}" data-pin="${pin}">${current}</button>${expander?'<span class="address">0x58</span>':''}</div></div>`;
+    const source=pin&&choice!=='distance'?`<div class="row pin-source" role="group" aria-label="${labels[name]} board">${[['gpio','Pi GPIO'],['expander','Expander']].map(([type,title])=>`<button type="button" class="source ${assignment.type===type?'selected':''}" data-source="${name}" data-type="${type}" aria-pressed="${assignment.type===type}">${choice==='rgb'?(type==='gpio'?'Pi':'EXP'):title}</button>`).join('')}</div>`:'';
+    return `<div class="field"><label>${labels[name]}${pin&&choice!=='rgb'?` · ${expander?'channel 0–15':'BCM 0–27'}`:''}</label>${source}<div class="row"><button type="button" class="number" data-number="${name}" data-pin="${pin}">${current}</button>${expander?'<span class="address">0x58</span>':''}</div></div>`;
 }
 function options(name,values){return `<div class="option">${values.map(([key,title])=>`<button type="button" data-option="${name}" data-value="${key}" class="${String(config[name])===String(key)?'selected':''}">${title}</button>`).join('')}</div>`;}
+function colorBox(name,title,hint){
+    const id='rgb-'+name;
+    const choices=config.colors.map(color=>`<option value="${escapeText(color)}" ${config[name]===color?'selected':''}>${escapeText(color.replaceAll('_',' '))}</option>`).join('');
+    return `<label class="color-box" for="${id}"><strong>${title}</strong><small>${hint}</small><select id="${id}" data-color="${name}" ${name==='pressed_color'&&!config.button?'disabled':''}>${choices}</select></label>`;
+}
+
 function render(){
-    let html='<div class="grid">';
+    let html=choice==='rgb'?'<h2 class="settings-heading">Pins</h2>':'';
+    html+=`<div class="grid ${choice==='rgb'?'rgb-pins-grid':''}">`;
     for(const [name,pin] of Object.entries(config.pins)){
         if(name==='button'&&!config.button)continue;
         html+=numeric(name,pin.number,true);
     }
     if(['valve','dc','stepper'].includes(choice)||(choice==='io'&&config.mode==='pulse'))html+=numeric('seconds',config.seconds);
-    else html+='<p class="note">Runs the component main() loop until Stop.</p>';
+    else if(choice!=='rgb')html+='<p class="note">Runs the component main() loop until Stop.</p>';
     if(choice==='dc'){
         html+=numeric('duty',config.duty);
         if(config.pins.pin.type==='gpio')html+=numeric('frequency',config.frequency);
@@ -50,23 +58,24 @@ function render(){
     html+='</div>';
     if(choice==='stepper')html+=options('direction',[['cw','Clockwise'],['ccw','Counterclockwise']]);
     if(choice==='rgb'){
-        html+='<p class="note">Released color</p>';
-        html+=options('color',config.colors.map(x=>[x,x.replaceAll('_',' ')]));
-        if(config.button)html+='<p class="note">Pressed color</p>'+options('pressed_color',config.colors.map(x=>[x,x.replaceAll('_',' ')]));
+        html+='<div class="color-boxes">'+colorBox('color','Idle color','When the button is released')+colorBox('pressed_color','Pressed color','While the button is held')+'</div>';
+        html+='<p class="note">Runs until Stop. Releasing the button restores the idle color.</p>';
+        html+='<details class="rgb-advanced"><summary>Wiring and test options</summary>';
         html+=options('active_high',[[false,'Direct LED (LOW = on)'],[true,'MOSFET driver (HIGH = on)']]);
-        html+='<p class="note">Direct expander LEDs use 8-bit hardware current dimming for mixed colors. Common anode to 3.3 V, R/G/B cathodes to their selected channels. The switch input needs a 10 kΩ pull-up to 3.3 V and its other contact to GND.</p>';
         html+=`<label class="check"><input type="checkbox" id="use-button" ${config.button?'checked':''}>Change color while button is held</label>`;
+        html+='<p class="note">Direct expander LEDs support mixed colors. Common anode to 3.3 V; R/G/B cathodes to their selected channels. The switch needs a 10 kΩ pull-up to 3.3 V and its other contact to GND.</p></details>';
     }
     if(choice==='acceleration')html+='<p class="note">I²C uses BCM 2 (SDA) and BCM 3 (SCL). Choose the device address:</p>'+options('address',[[24,'0x18'],[25,'0x19']]);
     if(choice==='io')html+=options('mode',[['pulse','Timed HIGH → LOW'],['read','Read input']]);
     if(choice==='dc'&&config.pins.pin.type==='expander')html+='<p class="note">Expander motor control: choose 0% (off) or 100% (on). PWM speed control requires Pi GPIO.</p>';
     if(choice==='distance')html+='<p class="note">Native BCM pins only. Echo needs safe 3.3 V level shifting.</p>';
-    if(Object.values(config.pins).some(p=>p.type==='expander'))html+='<p class="note">Expander = AW9523 channel 0–15. Tap the channel number to choose a value. The board address is fixed at 0x58. I²C uses BCM 2/3.</p>';
-    html+='<p class="note">Outputs stay inactive here and after Stop. Direct RGB LEDs idle HIGH (off); other outputs idle LOW. Run Test starts the component main(). Stop interrupts it and runs cleanup. Inputs remain inputs.</p>';
+    if(choice!=='rgb'&&Object.values(config.pins).some(p=>p.type==='expander'))html+='<p class="note">Expander = AW9523 channel 0–15. Tap the channel number to choose a value. The board address is fixed at 0x58. I²C uses BCM 2/3.</p>';
+    if(choice!=='rgb')html+='<p class="note">Outputs stay inactive here and after Stop. Direct RGB LEDs idle HIGH (off); other outputs idle LOW. Run Test starts the component main(). Stop interrupts it and runs cleanup. Inputs remain inputs.</p>';
     $('settings').innerHTML=html; $('settings').disabled=running||pending;
     $('settings').querySelectorAll('[data-number]').forEach(button=>button.onclick=()=>openKeys(button.dataset.number,button.dataset.pin==='true'));
     $('settings').querySelectorAll('[data-source]').forEach(button=>button.onclick=()=>{const p=config.pins[button.dataset.source];p.type=button.dataset.type;if(p.number>15&&p.type==='expander')p.number=0;if(choice==='dc'&&p.type==='expander'&&![0,100].includes(config.duty))config.duty=100;render();});
     $('settings').querySelectorAll('[data-option]').forEach(button=>button.onclick=()=>{let v=button.dataset.value; if(v==='true'||v==='false')v=v==='true';if(button.dataset.option==='address')v=Number(v);config[button.dataset.option]=v;render();});
+    $('settings').querySelectorAll('[data-color]').forEach(select=>select.onchange=event=>{config[select.dataset.color]=event.target.value;render();});
     if($('use-button'))$('use-button').onchange=event=>{config.button=event.target.checked;render();};
     prepareSelection();
 }
@@ -101,7 +110,7 @@ $('back').onclick=async()=>{
     pending=true;prepared=false;++requestVersion;lockControls();
     try{
         await post('/api/test/release');
-        choice=null;$('settings').hidden=true;$('menu').hidden=false;$('back').hidden=true;
+        choice=null;$('hint').hidden=false;$('expander-help').hidden=false;$('settings').hidden=true;$('menu').hidden=false;$('back').hidden=true;
         $('title').textContent='Component Test';$('status').textContent='Choose a component.';
     }catch(error){showError(error);}finally{pending=false;lockControls();}
 };

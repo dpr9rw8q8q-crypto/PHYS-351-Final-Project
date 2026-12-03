@@ -1,5 +1,6 @@
 """Comp Test dispatches actual component mains; Stop interrupts their cleanup."""
 from importlib import import_module
+from inspect import signature
 import json
 from pathlib import Path
 from queue import Queue
@@ -35,6 +36,8 @@ class ComponentMainTests(unittest.TestCase):
                     load.assert_called_once_with(tester.COMPONENT_MODULES[kind])
                     module.main.assert_called_once()
                     kwargs=module.main.call_args.kwargs
+                    # Catch keyword/signature mismatches before any real hardware is used.
+                    signature(import_module(tester.COMPONENT_MODULES[kind]).main).bind(**kwargs)
                     selected={name:tester.pin_assignment(pin) for name,pin in data['pins'].items()}
                     if kind=='stepper':
                         self.assertEqual(kwargs['pins'],tuple(selected[name] for name in ('a1','a2','b1','b2')))
