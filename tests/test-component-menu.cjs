@@ -89,18 +89,21 @@ async function main(){
     const rgb=requests.at(-1).data;
     assert.equal(rgb.active_high,defaults.rgb.active_high);
     assert.equal(rgb.button,true);
-    assert.equal(rgb.color,'white');
-    assert.equal(rgb.pressed_color,'magenta');
+    assert.equal(rgb.color,defaults.rgb.color);
+    assert.equal(rgb.pressed_color,defaults.rgb.pressed_color);
     for(const [name,number] of [['red',1],['green',2],['blue',3],['button',4]]){
         assert.equal(rgb.pins[name].type,'expander');
         assert.equal(rgb.pins[name].number,number);
         assert.equal(rgb.pins[name].address,0x58);
     }
     assert(get('settings').innerHTML.includes('Direct LED (LOW = on)'));
+    assert(!get('settings').querySelectorAll('[data-number]').some(button=>button.dataset.number==='seconds'));
+    assert(get('settings').innerHTML.includes('until Stop'));
     run("select('dc')");await flush();
     get('settings').querySelectorAll('[data-source]').find(button=>button.dataset.type==='expander').onclick();
     await flush();
     assert.equal(requests.at(-1).data.duty,100);
+    assert(get('settings').querySelectorAll('[data-number]').some(button=>button.dataset.number==='seconds'));
     assert(!get('settings').querySelectorAll('[data-number]').some(button=>button.dataset.number==='frequency'));
     console.log('Component menu: preparation, pin changes, Run gating, completion, Back, and hardware errors passed.');
 }

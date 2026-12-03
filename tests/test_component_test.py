@@ -5,6 +5,7 @@ from pathlib import Path
 import signal
 import sys
 import tempfile
+import time
 import types
 import unittest
 from unittest.mock import Mock, patch
@@ -60,10 +61,14 @@ class ComponentTesterTests(unittest.TestCase):
                 stack.enter_context(patch('components.pins._board',return_value=board))
                 stack.enter_context(patch('components.HCSR04.import_module',return_value=DemoLGPIO(gpio)))
                 stack.enter_context(patch('components.HCSR04.open_header_chip',return_value=0))
-                stack.enter_context(patch('components.HCSR04.HCSR04.read_distance',return_value=.25))
-                stack.enter_context(patch.dict(sys.modules,{'components.LIS3DH':types.SimpleNamespace(LIS3DH=lambda:acceleration)}))
-                stack.enter_context(patch('time.sleep'))
-                stack.enter_context(patch('time.monotonic',side_effect=range(1000)))
+                def read_distance(sensor):
+                    sensor.last_pulse=.0015
+                    return .25
+                stack.enter_context(patch('components.HCSR04.HCSR04.read_distance',autospec=True,side_effect=read_distance))
+                stack.enter_context(patch('components.LIS3DH.LIS3DH',return_value=acceleration))
+                interrupt = KeyboardInterrupt if kind in ('rgb','distance','acceleration') else None
+                stack.enter_context(patch('time.sleep',side_effect=interrupt))
+                stack.enter_context(patch('components.RGB.sleep',side_effect=interrupt))
                 for module in ('components.servo_motor','components.DC_motor','components.stepper_motor'):
                     stack.enter_context(patch(module+'.sleep'))
                 d=settings(kind)
@@ -217,7 +222,7 @@ class IdleOutputTests(unittest.TestCase):
                     # This is the same ownership handoff used by start(), with
                     # the worker run inline so its physical output is observable.
                     manager._release_idle()
-                    with patch.object(tester.time,'sleep',side_effect=lambda seconds:self.assertTrue(level())):
+                    with patch.object(time,'sleep',side_effect=lambda seconds:self.assertTrue(level())):
                         tester.run_test(tester.validate(data))
                     manager.restore_pending=True
                     self.assertTrue(manager.status()['prepared'])
@@ -273,7 +278,9 @@ class SharedComponentTests(unittest.TestCase):
         def sleep(seconds):
             samples.append(tuple(board.get_pin(n).value for n in (1,2,3)))
             board.get_pin(4).value=len(samples)!=1
-        with patch('components.pins._board',return_value=board), patch.object(tester.time,'monotonic',side_effect=[0,.1,.2,.3,2]), patch.object(tester.time,'sleep',side_effect=sleep):
+            if len(samples)==3:
+                raise KeyboardInterrupt
+        with patch('components.pins._board',return_value=board), patch('components.RGB.sleep',side_effect=sleep):
             tester.run_test(tester.validate(data))
         from components.RGB import RGBLight
         expected=[tuple(bool(enabled)==data['active_high'] for enabled in RGBLight.COLORS[color]) for color in (data['color'],data['pressed_color'],data['color'])]
@@ -304,7 +311,7 @@ class SharedComponentTests(unittest.TestCase):
             self.assertEqual(response.getheader('Cache-Control'),'no-store')
             config=json.loads(script.removeprefix('window.componentTestDefaults = ').removesuffix(';'))
             self.assertEqual(config['rgb']['pins']['red']['address'],0x58)
-            self.assertEqual(config['rgb']['color'],'white')
+            self.assertEqual(config['rgb']['color'],tester.component_defaults()['rgb']['color'])
             html=(tester.ROOT/'tools/component-test.html').read_text()
             self.assertLess(html.index('/api/test/defaults.js'),html.index('src="component-test.js"'))
         finally:

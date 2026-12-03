@@ -516,7 +516,7 @@ Copy `shortcuts/comp test.desktop` to the Pi desktop and allow launching if prom
 1. Choose **Solenoid valve**, **DC motor**, **Stepper motor**, **Ultrasonic sensor**, **RGB light / button**, **Accelerometer**, or **GPIO / AW9523**.
 2. Tap a number to open the on-screen keypad. Tap digits, then **Done**. No keyboard is required.
 3. **BCM** means a native Pi GPIO number (0–27), not a physical header position. Each pin has **Pi GPIO** and **Expander** buttons. Choose **Expander**, then tap its channel number to enter 0–15. The expander address is fixed at **0x58**; no address selection is needed. Ultrasonic signals require native GPIO. LIS3DH uses I²C on BCM 2/3 with address 0x18 or 0x19.
-4. Adjust duration (maximum 99 seconds), motor duty/frequency, step count/direction, RGB color, optional button, or digital input/output mode as appropriate.
+4. Adjust pins, motor duty/frequency, step count/direction, RGB colors/button, or digital input/output mode. Timed valve, motor, stepper, and digital output tests accept a duration up to 99 seconds. RGB, distance, acceleration, and digital input loops run until Stop.
 5. Press **Run Test**. **Details** shows readings, tracebacks, and cleanup messages. **Stop** interrupts the test and attempts output shutdown; **×** stops an active test and closes the tester.
 
 The solenoid test works for water, syrup 1, syrup 2, or sugar: choose that valve's actual signal pin. DC PWM requires a native GPIO; expander DC control accepts only 0% or 100%. The tester rejects duplicate pins and native BCM 2/3 assignments that would conflict with an expander used in the same test. Other processes, enabled peripherals, and touchscreen wiring can still reserve a GPIO.
@@ -531,7 +531,7 @@ To open it manually from the repository root:
 python3 tools/component_test.py
 ```
 
-The menu is `tools/component-test.html` / `tools/component-test.js`, and the worker/controller is `tools/component_test.py`. Tests run in a separate Python process so Stop can interrupt timed output and execute the component's cleanup. RGB cleanup also handles partial setup so a later pin failure does not leave earlier channels configured.
+The menu is `tools/component-test.html` / `tools/component-test.js`, and the worker/controller is `tools/component_test.py`. The worker passes the selected GPIO/expander assignments and test options to each component module’s own `main()` function. There are no separate hardware loops in the tester. Stop sends SIGINT (the terminal Ctrl+C equivalent) to that worker, and the component’s `finally` block closes its hardware before the settings menu reclaims inactive outputs. Setup failures also run component cleanup.
 
 
 `shortcuts/Comp Tools.desktop` also opens the touchscreen component tester. Copy this shortcut to the Pi desktop and keep `tools/` inside the project.
@@ -611,7 +611,7 @@ Error Logs and GPIO Report now open in a dedicated browser viewer on the same Pi
 
 ### Component duration and Cancel
 
-Comp Test accepts **0.1 through 99 seconds**, both in the keypad and in the worker's validation. **Stop** interrupts the current test while keeping the tester open. **Cancel** (also available as **Cancel & close** in Details) interrupts a running test, attempts component shutdown, and closes the tester browser. The header × performs the same Cancel action.
+Comp Test accepts **0.1 through 99 seconds** for timed valve, DC motor, stepper, and digital output tests. Continuous RGB/sensor/digital input main loops have no duration field and run until Stop. **Stop** interrupts the current test while keeping the tester open. **Cancel** (also available as **Cancel & close** in Details) interrupts a running test, attempts component shutdown, and closes the tester browser. The header × performs the same Cancel action.
 
 ### Pi animation performance
 
@@ -709,4 +709,7 @@ Direct Adafruit #3350 RGB button test: `python3 -m components.RGB` selects white
 After `light = RGBLight(); light.setup_pins()`, call `light.update_button()` regularly in your main loop. The shared defaults are white released and magenta pressed; pass `idle_color` and `pressed_color` to choose other colors. It returns `True` while held and immediately selects the idle color on the next update after release. Call it regularly (the standalone test polls every 10 ms); it does not sleep or start a background thread. Repeated calls with an unchanged color do not rewrite the LED outputs, and unwanted color channels switch off before the new ones turn on. You can also call `set_color("red")`, `is_pressed()`, `off()`, and `close()` directly. Always call `close()` in `finally`.
 
 
-Comp Test reads its initial pin assignments from the component modules at page load, using `/api/test/defaults.js`. There is no separate JavaScript pin map to keep in sync. Its RGB test uses the same `RGBLight.update_button()` method and 10 ms polling as the standalone RGB script; choose released and pressed colors in the menu, or disable button color changes to test a fixed color. All desktop shortcuts and the All Apps menu dispatch through `tools/pi_launcher.py`, and each component uses the shared `components/pins.py` interface with expander address fixed at 0x58. RGB and valve channels overlap in the current standalone configurations: use the component tests separately, and assign distinct channels before integrating both into main.py.
+Comp Test reads its initial pin assignments from the component modules at page load, using `/api/test/defaults.js`. There is no separate JavaScript pin map to keep in sync. Its RGB test calls `components.RGB.main()` with the selected pins, polarity, and colors, using the same `RGBLight.update_button()` method and 10 ms polling as the standalone script; choose released and pressed colors in the menu, or disable button color changes to test a fixed color. All desktop shortcuts and the All Apps menu dispatch through `tools/pi_launcher.py`, and each component uses the shared `components/pins.py` interface with expander address fixed at 0x58. RGB and valve channels overlap in the current standalone configurations: use the component tests separately, and assign distinct channels before integrating both into main.py.
+
+
+Comp Test entry points: valve → `components.servo_motor.main(pin, duration)`; DC → `components.DC_motor.main(pin, freq, dc, duration)`; stepper → `components.stepper_motor.main(pins, sleep_pin, steps, direction, duration)`; distance → `components.HCSR04.main(trig, echo)`; RGB → `components.RGB.main(red, green, blue, button, active_high, idle_color, pressed_color)`; accelerometer → `components.LIS3DH.main(address)`; digital I/O → `components.pins.main(pin, mode, duration)`. These entry points remain callable with no arguments from the terminal. A stepper duration sets the delay per step; it does not replace the coil sequence with constant HIGH.
