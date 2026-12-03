@@ -108,11 +108,13 @@ class DCMotor:
 
 # Test
 
-def main():
+def main(pin=DC_PWM_PIN, freq=10, dc=None, duration=5):
     motor = DCMotor()
-    motor.setup_pins()
     try:
-        motor.run(freq=10, dc=100 if motor.digital else 50, duration=5)
+        motor.setup_pins(pin=pin, freq=freq)
+        if dc is None:
+            dc = 100 if motor.digital else 50
+        motor.run(freq=freq, dc=dc, duration=duration)
     except KeyboardInterrupt:
         print("\nProgram ended.")
     finally:

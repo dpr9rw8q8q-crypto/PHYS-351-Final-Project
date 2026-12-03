@@ -37,14 +37,14 @@ class LIS3DH:
 
 # Test
 
-def main():
+def main(address=ADDRESS, interval=INTERVAL):
     sensor = LIS3DH()
     try:
-        sensor.setup_pins()
+        sensor.setup_pins(address=address)
         while True:
             x, y, z = sensor.read_acceleration()
             print(f"X: {x:+.3f} g | Y: {y:+.3f} g | Z: {z:+.3f} g")
-            time.sleep(INTERVAL)
+            time.sleep(interval)
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:

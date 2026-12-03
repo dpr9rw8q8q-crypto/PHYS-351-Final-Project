@@ -55,11 +55,11 @@ class SolenoidValve:
 
 # Test
 
-def main():
+def main(pin=SOLENOID_PIN, duration=DURATION):
     valve = SolenoidValve()
     try:
-        valve.setup_pins(pin=SOLENOID_PIN)
-        valve.run(duration=DURATION)  # HIGH for one second, then LOW.
+        valve.setup_pins(pin=pin)
+        valve.run(duration=duration)
     finally:
         valve.close()
 

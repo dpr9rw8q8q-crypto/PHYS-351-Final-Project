@@ -20,8 +20,8 @@ RGB_BLUE_PIN = expander(3)
 BUTTON_PIN = expander(4)
 
 RGB_ACTIVE_HIGH = False  # False for direct common-anode cathodes; True for active-HIGH drivers.
-RGB_IDLE_COLOR = "white"
-RGB_PRESSED_COLOR = "magenta"
+RGB_IDLE_COLOR = "red"
+RGB_PRESSED_COLOR = "green"
 RGB_POLL_INTERVAL = 0.01
 
 
@@ -124,13 +124,18 @@ class RGBLight:
 
 
 # Test uses the same defaults as update_button() and the shortcut tester.
-def main():
+def main(red=RGB_RED_PIN, green=RGB_GREEN_PIN, blue=RGB_BLUE_PIN,
+         button=BUTTON_PIN, active_high=RGB_ACTIVE_HIGH,
+         idle_color=RGB_IDLE_COLOR, pressed_color=RGB_PRESSED_COLOR):
     light = RGBLight()
     try:
-        light.setup_pins()
-        print(f"{RGB_IDLE_COLOR} = released; {RGB_PRESSED_COLOR} = pressed. Ctrl+C to stop.")
+        light.setup_pins(red=red, green=green, blue=blue, button=button, active_high=active_high)
+        print(f"{idle_color} = released; {pressed_color} = pressed. Ctrl+C to stop.", flush=True)
         while True:
-            light.update_button()
+            if button is None:
+                light.set_color(idle_color)
+            else:
+                light.update_button(idle_color=idle_color, pressed_color=pressed_color)
             sleep(RGB_POLL_INTERVAL)
     except KeyboardInterrupt:
         pass

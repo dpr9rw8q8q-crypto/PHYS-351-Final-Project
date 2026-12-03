@@ -1,11 +1,11 @@
 """Touchscreen component tester. Outputs stay inactive in settings; Run activates the component."""
 import json
+from importlib import import_module
 from pathlib import Path
 import signal
 import subprocess
 import sys
 import threading
-import time
 import traceback
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +18,23 @@ COMPONENTS = {'valve', 'dc', 'stepper', 'distance', 'rgb', 'acceleration', 'io'}
 PIN_FIELDS = {'valve':['pin'], 'dc':['pin'], 'stepper':['a1','a2','b1','b2','sleep'],
               'distance':['trig','echo'], 'rgb':['red','green','blue'], 'acceleration':[], 'io':['pin']}
 
+
+# Settings are translated here; hardware behavior and cleanup live in main().
+COMPONENT_MODULES = {
+    'valve': 'components.servo_motor', 'dc': 'components.DC_motor',
+    'stepper': 'components.stepper_motor', 'distance': 'components.HCSR04',
+    'rgb': 'components.RGB', 'acceleration': 'components.LIS3DH',
+    'io': 'components.pins',
+}
+MAIN_OPTIONS = {
+    'valve': {'duration': 'seconds'},
+    'dc': {'duration': 'seconds', 'freq': 'frequency', 'dc': 'duty'},
+    'stepper': {'duration': 'seconds', 'steps': 'steps', 'direction': 'direction'},
+    'distance': {},
+    'rgb': {'active_high': 'active_high', 'idle_color': 'color', 'pressed_color': 'pressed_color'},
+    'acceleration': {'address': 'address'},
+    'io': {'duration': 'seconds', 'mode': 'mode'},
+}
 
 def component_defaults():
     """Build menu settings from the same constants as standalone components."""
@@ -130,85 +147,21 @@ def output_assignments(data):
 
 
 def run_test(data):
-    # The worker is a separate process, so SIGINT stops long sleeps/motor motion.
-    from components.pins import Pin
-    def pin(name):
-        return pin_assignment(data['pins'][name])
+    """Run the component's real main() in the isolated, interruptible worker."""
     kind = data['component']
-    device = None
-    print('REAL HARDWARE TEST:',kind, data,flush=True)
-    print('GPIO numbers are BCM. Use proper drivers and power for loads.',flush=True)
-    try:
-        if kind=='valve':
-            from components.servo_motor import SolenoidValve
-            device = SolenoidValve()
-            device.setup_pins(pin=pin('pin'))
-            print('Valve HIGH',flush=True)
-            device.run(duration=data['seconds'])
-        elif kind=='dc':
-            from components.DC_motor import DCMotor
-            device = DCMotor()
-            device.setup_pins(pin=pin('pin'),freq=data['frequency'])
-            device.run(freq=data['frequency'],dc=data['duty'],duration=data['seconds'])
-        elif kind=='stepper':
-            from components.stepper_motor import StepperMotor
-            device = StepperMotor()
-            device.setup_pins(pins=tuple(pin(n) for n in ('a1','a2','b1','b2')),sleep_pin=pin('sleep'))
-            device.move(steps=data['steps'],step_delay=data['seconds']/data['steps'],direction=data['direction'])
-        elif kind=='distance':
-            from components.HCSR04 import HCSR04
-            device = HCSR04()
-            device.setup_pins(trig=pin('trig'),echo=pin('echo'))
-            deadline = time.monotonic()+data['seconds']
-            valid = False
-            while time.monotonic()<deadline:
-                distance = device.read_distance()
-                valid = valid or distance is not None
-                print(f'No echo: {device.last_error}' if distance is None else f'Distance: {distance*100:.1f} cm',flush=True)
-                time.sleep(.15)
-            if not valid:
-                raise RuntimeError('No valid echo. Check trigger/echo, wiring, and power.')
-        elif kind=='rgb':
-            from components.RGB import RGBLight, RGB_POLL_INTERVAL
-            device = RGBLight()
-            device.setup_pins(red=pin('red'),green=pin('green'),blue=pin('blue'),
-                              active_high=data['active_high'],button=pin('button') if data['button'] else None)
-            if not data['button']:
-                device.set_color(data['color'])
-            last_pressed = None
-            deadline = time.monotonic()+data['seconds']
-            while time.monotonic()<deadline:
-                if data['button']:
-                    pressed = device.update_button(data['color'], data['pressed_color'])
-                    if pressed != last_pressed:
-                        print('Button: '+('PRESSED' if pressed else 'released'),flush=True)
-                        last_pressed = pressed
-                time.sleep(RGB_POLL_INTERVAL)
-        elif kind=='acceleration':
-            from components.LIS3DH import LIS3DH
-            device = LIS3DH()
-            device.setup_pins(address=data['address'])
-            deadline = time.monotonic()+data['seconds']
-            while time.monotonic()<deadline:
-                x,y,z = device.read_acceleration()
-                print(f'X {x:+.3f}  Y {y:+.3f}  Z {z:+.3f} g',flush=True)
-                time.sleep(.2)
-        elif kind=='io':
-            device = Pin(pin('pin'),output=data['mode']=='pulse',initial=False)
-            if data['mode']=='pulse':
-                device.write(True)
-                print('Output HIGH',flush=True)
-                time.sleep(data['seconds'])
-            else:
-                deadline = time.monotonic()+data['seconds']
-                while time.monotonic()<deadline:
-                    print('Input: '+str(int(device.read())),flush=True)
-                    time.sleep(.2)
-    finally:
-        if device is not None:
-            print('Closing component / switching outputs off…',flush=True)
-            device.close()
-    print('Test completed. Check physical response.',flush=True)
+    pins = {name: pin_assignment(item) for name, item in data['pins'].items()}
+    if kind == 'stepper':
+        kwargs = {'pins': tuple(pins[name] for name in ('a1','a2','b1','b2')),
+                  'sleep_pin': pins['sleep']}
+    else:
+        kwargs = pins
+    if kind == 'rgb' and not data['button']:
+        kwargs['button'] = None
+    kwargs.update({argument: data[field] for argument, field in MAIN_OPTIONS[kind].items()})
+    module = import_module(COMPONENT_MODULES[kind])
+    print(f'Running {module.__name__}.main with selected settings:', kwargs, flush=True)
+    module.main(**kwargs)
+    print('Component main() ended; cleanup completed.', flush=True)
 
 
 class TestManager:

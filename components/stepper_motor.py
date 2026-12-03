@@ -108,11 +108,16 @@ class StepperMotor:
 
 # Test
 
-def main():
+def main(pins=STEPPER_PINS, sleep_pin=STEPPER_SLEEP_PIN, steps=600,
+         step_delay=0.01, direction="ccw", duration=None):
     motor = StepperMotor()
     try:
-        motor.setup_pins()
-        motor.move(steps=600, step_delay=0.01, direction="ccw")
+        if duration is not None:
+            if not isfinite(duration) or duration <= 0 or steps <= 0:
+                raise ValueError("Use a positive duration and step count.")
+            step_delay = duration / steps
+        motor.setup_pins(pins=pins, sleep_pin=sleep_pin)
+        motor.move(steps=steps, step_delay=step_delay, direction=direction)
     except KeyboardInterrupt:
         print("\nProgram ended.")
     finally:

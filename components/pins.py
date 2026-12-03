@@ -15,6 +15,7 @@ if __package__ in (None, ""):
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+import time
 
 from .drivers.AW9523B import ADDRESS, AW9523B
 
@@ -139,3 +140,29 @@ class Pin:
             finally:
                 self.gpio.cleanup(self.assignment)
 
+
+
+def main(pin=None, mode="pulse", duration=3):
+    """Test a digital pin: timed HIGH, or read continuously until stopped."""
+    if mode not in ('pulse', 'read'):
+        raise ValueError('Choose pulse or read mode.')
+    device = None
+    try:
+        device = Pin(expander(0) if pin is None else pin, output=mode=='pulse', initial=False)
+        if mode == 'pulse':
+            device.write(True)
+            print('Output HIGH', flush=True)
+            time.sleep(duration)
+        else:
+            while True:
+                print('Input:', int(device.read()), flush=True)
+                time.sleep(.2)
+    except KeyboardInterrupt:
+        print('Digital pin test stopped.', flush=True)
+    finally:
+        if device is not None:
+            device.close()
+
+
+if __name__ == '__main__':
+    main()
