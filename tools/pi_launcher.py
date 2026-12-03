@@ -11,7 +11,6 @@ import sys
 import time
 
 
-
 def show_error(message):
     # These display a dialog or notification, never a terminal window.
     if shutil.which("zenity"):
@@ -30,7 +29,7 @@ def show_error(message):
             subprocess.run(["notify-send", "Bob-omb Tea Maker", message])
 
 
-def choose_python(project):
+def choose_python(project, *, hardware=True):
     working = []
     # A virtual environment copied from a Mac will not work on the Pi; skip it.
     for name in (".venv/bin/python3", ".venv/bin/python", "venv/bin/python3", "venv/bin/python"):
@@ -44,15 +43,24 @@ def choose_python(project):
             except (OSError, subprocess.TimeoutExpired):
                 pass
     working.append(sys.executable)
-    if sys.platform.startswith("linux"):
-        for candidate in dict.fromkeys(working):
-            try:
-                check = subprocess.run([candidate, "-c", "import RPi.GPIO as GPIO; assert hasattr(GPIO, 'lgpio'), 'Pi 5 requires rpi-lgpio'"],
-                                       capture_output=True, timeout=5)
-                if check.returncode == 0:
-                    return candidate
-            except (OSError, subprocess.TimeoutExpired):
-                pass
+    if hardware and sys.platform.startswith("linux"):
+        # Prefer an environment containing every hardware dependency, rather
+        # than choosing GPIO support while silently losing the expander library.
+        probes = (
+            "import board, busio, adafruit_aw9523, lgpio, smbus2; "
+            "import RPi.GPIO as GPIO; assert hasattr(GPIO, 'lgpio'); "
+            "assert hasattr(board, 'SCL') and hasattr(board, 'SDA')",
+            "import board, busio, adafruit_aw9523; assert hasattr(board, 'SCL') and hasattr(board, 'SDA')",
+            "import RPi.GPIO as GPIO; assert hasattr(GPIO, 'lgpio'), 'Pi 5 requires rpi-lgpio'",
+        )
+        for probe in probes:
+            for candidate in dict.fromkeys(working):
+                try:
+                    check = subprocess.run([candidate, "-c", probe], capture_output=True, timeout=5)
+                    if check.returncode == 0:
+                        return candidate
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
     return working[0]
 
 
@@ -69,7 +77,7 @@ def main():
     if not (project / args.script).is_file():
         show_error("Missing script: " + str(project / args.script))
         return 1
-    python = choose_python(project)
+    python = choose_python(project, hardware=args.script in ("main.py", "tools/component_test.py"))
     if args.check:
         print("Project:", project)
         print("Python:", python)
@@ -90,6 +98,7 @@ def main():
         try:
             with log_path.open("a", encoding="utf-8") as log:
                 log.write("\n--- " + time.strftime("%Y-%m-%d %H:%M:%S") + " | " + args.script + " ---\n")
+                log.write("Python: " + python + "\n")
                 log.flush()
                 process = subprocess.Popen([python, "-u", str(project / args.script)] + (["--report"] if args.report else []),
                                            cwd=str(project), stdout=log, stderr=log,

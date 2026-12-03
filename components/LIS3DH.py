@@ -35,9 +35,6 @@ class LIS3DH:
             self.sensor = None
 
 
-
-
-
 # Test
 
 def main():

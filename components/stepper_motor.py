@@ -6,7 +6,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     __package__ = "components"
 
-from .pins import Pin, expander
+from .pins import Pin, expander, check_pin_assignments
 from time import sleep
 from math import isfinite
 
@@ -19,9 +19,9 @@ STEPPER_SLEEP_PIN = 26
 
 # Defines the GPIO pins for the stepper motor coils and sleep pin as constants.
 STEPPER_PINS = (
-    STEPPER_AIN1_PIN, 
-    STEPPER_AIN2_PIN, 
-    STEPPER_BIN1_PIN, 
+    STEPPER_AIN1_PIN,
+    STEPPER_AIN2_PIN,
+    STEPPER_BIN1_PIN,
     STEPPER_BIN2_PIN
     )
 
@@ -45,6 +45,7 @@ class StepperMotor:
     def setup_pins(self, pins=STEPPER_PINS, sleep_pin=STEPPER_SLEEP_PIN):
         if len(pins) != 4 or len(set((*pins,sleep_pin))) != 5:
             raise ValueError("Use four distinct coil pins and a separate sleep pin.")
+        check_pin_assignments(coils=pins, sleep=sleep_pin)
         self.sleep_pin = Pin(sleep_pin, output=True)
         self.pins = []
         for pin in pins:
@@ -103,13 +104,6 @@ class StepperMotor:
         self.sleep_pin = None
         if error is not None:
             raise error
-
-
-
-
-
-
-
 
 
 # Test

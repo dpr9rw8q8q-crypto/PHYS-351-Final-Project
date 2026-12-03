@@ -67,18 +67,13 @@ def detect_aw9523():
     if not i2c.try_lock():
         raise RuntimeError('I2C bus is busy; stop other hardware apps and retry.')
     try:
-        found = []
-        for address in ADDRESSES:
-            chip_id = bytearray(1)
-            try:
-                # Read-only identity register: never construct/reset a driver
-                # just to discover the board, which could change output modes.
-                i2c.writeto_then_readfrom(address, bytes([0x10]), chip_id)
-            except OSError:
-                continue
-            if chip_id[0] == 0x23:
-                found.append(address)
-        return found
+        chip_id = bytearray(1)
+        try:
+            # Read identity only: discovery must not reset output modes.
+            i2c.writeto_then_readfrom(ADDRESS, bytes([0x10]), chip_id)
+        except OSError:
+            return []
+        return [ADDRESS] if chip_id[0] == 0x23 else []
     finally:
         i2c.unlock()
 
@@ -111,10 +106,6 @@ class AW9523B:
         if self.expander is None:
             raise RuntimeError("Call setup_pins() first.")
         return self.expander.get_pin(number)
-
-
-
-
 
 
 def main():

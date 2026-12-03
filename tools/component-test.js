@@ -1,14 +1,15 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const catalog = {
-    valve:{title:'Solenoid valve',sub:'Water · syrup 1/2 · sugar',pins:{pin:21}},
-    dc:{title:'DC motor',sub:'PWM speed and timed run',pins:{pin:12}},
-    stepper:{title:'Stepper motor',sub:'Four coils + sleep',pins:{a1:4,a2:22,b1:13,b2:19,sleep:26}},
-    distance:{title:'Ultrasonic sensor',sub:'HC-SR04 live distance',pins:{trig:16,echo:27}},
-    rgb:{title:'RGB light / button',sub:'Color + switch input',pins:{red:1,green:2,blue:3,button:4}},
-    acceleration:{title:'Accelerometer',sub:'LIS3DH live X / Y / Z',pins:{}},
-    io:{title:'GPIO / AW9523',sub:'Digital output or input',pins:{pin:0}}
+    valve:{title:'Solenoid valve',sub:'Water · syrup 1/2 · sugar'},
+    dc:{title:'DC motor',sub:'PWM speed and timed run'},
+    stepper:{title:'Stepper motor',sub:'Four coils + sleep'},
+    distance:{title:'Ultrasonic sensor',sub:'HC-SR04 live distance'},
+    rgb:{title:'RGB light / button',sub:'Color + switch input'},
+    acceleration:{title:'Accelerometer',sub:'LIS3DH live X / Y / Z'},
+    io:{title:'GPIO / AW9523',sub:'Digital output or input'}
 };
+const defaults=window.componentTestDefaults;
 const labels={pin:'Control pin',a1:'Coil A1',a2:'Coil A2',b1:'Coil B1',b2:'Coil B2',sleep:'Sleep / enable',trig:'Trigger',echo:'Echo',red:'Red',green:'Green',blue:'Blue',button:'Button',seconds:'Test seconds (0.1–99)',duty:'Duty % (0–100)',frequency:'PWM Hz (1–1000)',steps:'Steps (1–1000)'};
 let choice=null, config={}, running=false, pending=false, latest='', edit=null, value='', fresh=true, uiError=false, prepared=false, requestVersion=0;
 function escapeText(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
@@ -21,8 +22,7 @@ for(const [key,item] of Object.entries(catalog)){
 function select(key){
     if(running||pending)return;
     choice=key;
-    config={component:key,seconds:3,duty:50,frequency:100,steps:200,address:24,color:'blue',direction:'cw',mode:'pulse',button:key==='rgb',active_high:key!=='rgb',pins:{}};
-    for(const [name,number] of Object.entries(catalog[key].pins))config.pins[name]={type:key==='io'||key==='rgb'?'expander':'gpio',number,address:88};
+    config=JSON.parse(JSON.stringify(defaults[key]));
     $('menu').hidden=true; $('settings').hidden=false; $('back').hidden=false;
     $('title').textContent=catalog[key].title; $('start').disabled=false;
     $('status').textContent='Setting selected outputs inactive…'; render();
@@ -41,24 +41,30 @@ function render(){
         html+=numeric(name,pin.number,true);
     }
     html+=numeric('seconds',config.seconds);
-    if(choice==='dc')html+=numeric('duty',config.duty)+numeric('frequency',config.frequency);
+    if(choice==='dc'){
+        html+=numeric('duty',config.duty);
+        if(config.pins.pin.type==='gpio')html+=numeric('frequency',config.frequency);
+    }
     if(choice==='stepper')html+=numeric('steps',config.steps);
     html+='</div>';
     if(choice==='stepper')html+=options('direction',[['cw','Clockwise'],['ccw','Counterclockwise']]);
     if(choice==='rgb'){
+        html+='<p class="note">Released color</p>';
         html+=options('color',['red','green','blue','yellow','cyan','magenta','white'].map(x=>[x,x]));
+        if(config.button)html+='<p class="note">Pressed color</p>'+options('pressed_color',['red','green','blue','yellow','cyan','magenta','white'].map(x=>[x,x]));
         html+=options('active_high',[[false,'Direct LED (LOW = on)'],[true,'MOSFET driver (HIGH = on)']]);
-        html+='<p class="note">Direct LED: common anode to 3.3 V, R/G/B cathodes to channels 1/2/3. Switch channel 4 needs a 10 kΩ pull-up to 3.3 V and its other contact to GND.</p>';
-        html+=`<label class="check"><input type="checkbox" id="use-button" ${config.button?'checked':''}>Read button too</label>`;
+        html+='<p class="note">Direct LED: common anode to 3.3 V, R/G/B cathodes to their selected channels. The switch input needs a 10 kΩ pull-up to 3.3 V and its other contact to GND.</p>';
+        html+=`<label class="check"><input type="checkbox" id="use-button" ${config.button?'checked':''}>Change color while button is held</label>`;
     }
     if(choice==='acceleration')html+='<p class="note">I²C uses BCM 2 (SDA) and BCM 3 (SCL). Choose the device address:</p>'+options('address',[[24,'0x18'],[25,'0x19']]);
     if(choice==='io')html+=options('mode',[['pulse','Timed HIGH → LOW'],['read','Read input']]);
+    if(choice==='dc'&&config.pins.pin.type==='expander')html+='<p class="note">Expander motor control: choose 0% (off) or 100% (on). PWM speed control requires Pi GPIO.</p>';
     if(choice==='distance')html+='<p class="note">Native BCM pins only. Echo needs safe 3.3 V level shifting.</p>';
     if(Object.values(config.pins).some(p=>p.type==='expander'))html+='<p class="note">Expander = AW9523 channel 0–15. Tap the channel number to choose a value. The board address is fixed at 0x58. I²C uses BCM 2/3.</p>';
     html+='<p class="note">Outputs stay inactive here and after Stop. Direct RGB LEDs idle HIGH (off); other outputs idle LOW. Run Test activates the component. Inputs remain inputs.</p>';
     $('settings').innerHTML=html; $('settings').disabled=running||pending;
     $('settings').querySelectorAll('[data-number]').forEach(button=>button.onclick=()=>openKeys(button.dataset.number,button.dataset.pin==='true'));
-    $('settings').querySelectorAll('[data-source]').forEach(button=>button.onclick=()=>{const p=config.pins[button.dataset.source];p.type=button.dataset.type;if(p.number>15&&p.type==='expander')p.number=0;render();});
+    $('settings').querySelectorAll('[data-source]').forEach(button=>button.onclick=()=>{const p=config.pins[button.dataset.source];p.type=button.dataset.type;if(p.number>15&&p.type==='expander')p.number=0;if(choice==='dc'&&p.type==='expander'&&![0,100].includes(config.duty))config.duty=100;render();});
     $('settings').querySelectorAll('[data-option]').forEach(button=>button.onclick=()=>{let v=button.dataset.value; if(v==='true'||v==='false')v=v==='true';if(button.dataset.option==='address')v=Number(v);config[button.dataset.option]=v;render();});
     if($('use-button'))$('use-button').onchange=event=>{config.button=event.target.checked;render();};
     prepareSelection();

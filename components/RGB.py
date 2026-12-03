@@ -11,21 +11,25 @@ if __package__ in (None, ""):
 
 from time import sleep
 
-from .pins import Pin, expander
+from .pins import Pin, expander, check_pin_assignments
 
-# Direct common-anode RGB button at 3.3 V: LOW lights a color.
+# RGB channels on the shared 0x58 expander; select polarity for the wiring.
 RGB_RED_PIN = expander(1)
 RGB_GREEN_PIN = expander(2)
 RGB_BLUE_PIN = expander(3)
 BUTTON_PIN = expander(4)
-RGB_ACTIVE_HIGH = False  # Direct LED cathodes: LOW = on, HIGH = off.
+
+RGB_ACTIVE_HIGH = True  # False for direct common-anode cathodes; True for active-HIGH drivers.
+RGB_IDLE_COLOR = "white"
+RGB_PRESSED_COLOR = "magenta"
+RGB_POLL_INTERVAL = 0.01
 
 
 class RGBLight:
     def __init__(self):
         self.channels = []
         self.button = None
-        self.active_high = True
+        self.active_high = RGB_ACTIVE_HIGH
         self._color = None
 
     COLORS = {
@@ -40,9 +44,10 @@ class RGBLight:
 
     def setup_pins(self, red=RGB_RED_PIN, green=RGB_GREEN_PIN, blue=RGB_BLUE_PIN,
                    active_high=RGB_ACTIVE_HIGH, *, button=BUTTON_PIN):
-        assignments = [red,green,blue] + ([] if button is None else [button])
-        if len(set(assignments)) != len(assignments):
-            raise ValueError("RGB and button signals must use distinct pins.")
+        signals = dict(red=red, green=green, blue=blue)
+        if button is not None:
+            signals['button'] = button
+        check_pin_assignments(**signals)
         self.active_high = active_high
         self._color = None
         self.channels = []
@@ -76,7 +81,7 @@ class RGBLight:
             pin.write(bool(enabled) == self.active_high)
         self._color = color
 
-    def update_button(self, idle_color="blue", pressed_color="green"):
+    def update_button(self, idle_color=RGB_IDLE_COLOR, pressed_color=RGB_PRESSED_COLOR):
         """Call in your main loop; show pressed_color only while held.
 
         Returns the current pressed state. No sleeps or waiting inside this
@@ -105,10 +110,6 @@ class RGBLight:
         first_error = None
         for pin in self.channels:
             try:
-                pin.write(not self.active_high)
-            except Exception as error:
-                first_error = first_error or error
-            try:
                 # Preserve the inactive level for either driver polarity.
                 pin.close(value=not self.active_high)
             except Exception as error:
@@ -122,17 +123,15 @@ class RGBLight:
             raise first_error
 
 
-
-
-# Test: blue when released, green while pressed.
+# Test uses the same defaults as update_button() and the shortcut tester.
 def main():
     light = RGBLight()
     try:
         light.setup_pins()
-        print("White = released; magenta = pressed. Ctrl+C to stop.")
+        print(f"{RGB_IDLE_COLOR} = released; {RGB_PRESSED_COLOR} = pressed. Ctrl+C to stop.")
         while True:
-            light.update_button(idle_color="white", pressed_color="magenta")
-            sleep(0.01)
+            light.update_button()
+            sleep(RGB_POLL_INTERVAL)
     except KeyboardInterrupt:
         pass
     finally:

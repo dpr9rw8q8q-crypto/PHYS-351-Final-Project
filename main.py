@@ -15,7 +15,6 @@ from components.stepper_motor import StepperMotor
 from components.pins import expander, check_pin_assignments
 
 
-
 def main():
 
     # 1. Settings. Replace placeholder pins and calibrate the valve-open times.
@@ -274,8 +273,6 @@ def main():
     finally:
         website_stop_event.set()
         website_thread.join(timeout=7)
-
-
 
 
 if __name__ == "__main__":

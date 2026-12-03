@@ -251,3 +251,62 @@ class IdleOutputTests(unittest.TestCase):
             self.assertTrue(all(board.get_pin(n).value for n in (1,2,3)))
             manager.release()
             self.assertTrue(all(board.get_pin(n).value for n in (1,2,3)))
+
+
+class SharedComponentTests(unittest.TestCase):
+    def test_menu_defaults_follow_component_constants_without_hardware(self):
+        from components import RGB, HCSR04
+        with patch.object(RGB,'RGB_RED_PIN',tester.expander(7)), patch.object(RGB,'RGB_IDLE_COLOR','cyan'), patch('components.pins._board',side_effect=AssertionError('no hardware')):
+            defaults=tester.component_defaults()
+        self.assertEqual(defaults['rgb']['pins']['red'],{'type':'expander','number':7,'address':0x58})
+        self.assertEqual(defaults['rgb']['color'],'cyan')
+        self.assertEqual(defaults['rgb']['pressed_color'],RGB.RGB_PRESSED_COLOR)
+        self.assertEqual(defaults['rgb']['active_high'],RGB.RGB_ACTIVE_HIGH)
+        self.assertEqual(defaults['distance']['pins']['trig']['number'],HCSR04.HCSR04_TRIG_PIN)
+        for data in defaults.values():
+            tester.validate(data,preparing=True)
+
+    def test_shortcut_rgb_worker_changes_color_only_while_pressed(self):
+        board=DemoExpander();board.get_pin(4).value=True
+        data=tester.component_defaults()['rgb'];data['seconds']=1
+        samples=[]
+        def sleep(seconds):
+            samples.append(tuple(board.get_pin(n).value for n in (1,2,3)))
+            board.get_pin(4).value=len(samples)!=1
+        with patch('components.pins._board',return_value=board), patch.object(tester.time,'monotonic',side_effect=[0,.1,.2,.3,2]), patch.object(tester.time,'sleep',side_effect=sleep):
+            tester.run_test(tester.validate(data))
+        from components.RGB import RGBLight
+        expected=[tuple(bool(enabled)==data['active_high'] for enabled in RGBLight.COLORS[color]) for color in (data['color'],data['pressed_color'],data['color'])]
+        self.assertEqual(samples,expected)
+        self.assertTrue(all(board.get_pin(n).value == (not data['active_high']) for n in (1,2,3)))
+
+    def test_invalid_pressed_color_is_rejected(self):
+        for color in ('invalid',[],None):
+            data=settings('rgb');data['pressed_color']=color
+            with self.assertRaisesRegex(ValueError,'RGB color'):
+                tester.validate(data)
+
+    def test_defaults_script_is_served_before_menu_without_hardware(self):
+        from http.client import HTTPConnection
+        from http.server import ThreadingHTTPServer
+        import threading
+        server=ThreadingHTTPServer(('127.0.0.1',0),tester.TestHandler)
+        thread=threading.Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        connection=HTTPConnection(*server.server_address,timeout=3)
+        try:
+            with patch('components.pins._board',side_effect=AssertionError('no hardware')):
+                connection.request('GET','/api/test/defaults.js')
+                response=connection.getresponse()
+                script=response.read().decode()
+            self.assertEqual(response.status,200)
+            self.assertIn('application/javascript',response.getheader('Content-Type'))
+            self.assertEqual(response.getheader('Cache-Control'),'no-store')
+            config=json.loads(script.removeprefix('window.componentTestDefaults = ').removesuffix(';'))
+            self.assertEqual(config['rgb']['pins']['red']['address'],0x58)
+            self.assertEqual(config['rgb']['color'],'white')
+            html=(tester.ROOT/'tools/component-test.html').read_text()
+            self.assertLess(html.index('/api/test/defaults.js'),html.index('src="component-test.js"'))
+        finally:
+            connection.close()
+            server.shutdown();server.server_close();thread.join()

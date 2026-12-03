@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const {execFileSync}=require('node:child_process');
+const defaults=JSON.parse(execFileSync('python3',['-c','import json; from tools.component_test import component_defaults; print(json.dumps(component_defaults()))'],{cwd:path.join(__dirname,'..'),encoding:'utf8'}));
 class Element {
     constructor(){this.children=[];this.dataset={};this.hidden=false;this.innerHTML='';}
     set innerHTML(html){
@@ -24,6 +26,7 @@ async function main(){
     const elements=new Map(),requests=[];
     let response=null, failPrepare=false, poll;
     const context=vm.createContext({
+        window:{componentTestDefaults:defaults},
         document:{getElementById:id=>{
             if(!elements.has(id))elements.set(id,new Element());
             return elements.get(id);
@@ -84,14 +87,21 @@ async function main(){
     failPrepare=false;
     run("select('rgb')");await flush();
     const rgb=requests.at(-1).data;
-    assert.equal(rgb.active_high,false);
+    assert.equal(rgb.active_high,defaults.rgb.active_high);
     assert.equal(rgb.button,true);
+    assert.equal(rgb.color,'white');
+    assert.equal(rgb.pressed_color,'magenta');
     for(const [name,number] of [['red',1],['green',2],['blue',3],['button',4]]){
         assert.equal(rgb.pins[name].type,'expander');
         assert.equal(rgb.pins[name].number,number);
         assert.equal(rgb.pins[name].address,0x58);
     }
     assert(get('settings').innerHTML.includes('Direct LED (LOW = on)'));
+    run("select('dc')");await flush();
+    get('settings').querySelectorAll('[data-source]').find(button=>button.dataset.type==='expander').onclick();
+    await flush();
+    assert.equal(requests.at(-1).data.duty,100);
+    assert(!get('settings').querySelectorAll('[data-number]').some(button=>button.dataset.number==='frequency'));
     console.log('Component menu: preparation, pin changes, Run gating, completion, Back, and hardware errors passed.');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

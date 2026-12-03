@@ -8,8 +8,8 @@ BCM GPIO identifiers are different from physical header positions.
 These are code settings, not confirmation of the actual wiring.
 
 MAIN SEQUENCE
-HC-SR04 trigger: BCM16 (physical 36).
-HC-SR04 echo: BCM27 (physical 13), through a 5 V -> 3.3 V level shifter/divider.
+HC-SR04 trigger: BCM21 (physical 40).
+HC-SR04 echo: BCM20 (physical 38), through a 5 V -> 3.3 V level shifter/divider.
 DC stirrer signal: BCM12 (physical 32), to the external motor driver input.
 DRV8833 AIN1/AIN2/BIN1/BIN2: BCM4/22/13/19 (physical 7/15/33/35).
 DRV8833 sleep: BCM26 (physical 37). HIGH enables the driver.
@@ -20,7 +20,7 @@ Do not connect HC-SR04 echo to BCM2: it is reserved for I2C.
 ULTRASONIC POWER
 HC-SR04 VCC -> appropriate 5 V supply, GND -> shared ground.
 Never connect its 5 V echo directly to the Pi's 3.3 V input.
-Standalone HCSR04 defaults now match main.py (BCM16/27).
+Standalone HCSR04 defaults now match main.py (BCM21/20).
 The Python timing is approximate on Linux; check measurements on the actual Pi.
 
 STEPPER + DRV8833
@@ -51,7 +51,7 @@ LED common anode -> 3.3 V; color cathodes -> channels 1/2/3. LOW lights each col
 Switch contacts are separate: one -> GND; other -> channel 4.
 External 10 kΩ pull-up from channel 4 to 3.3 V is required; AW9523 has no internal pulls.
 The #3350 has built-in LED resistors. Do not connect a 5/6 V LED supply directly to this 3.3 V expander.
-Run python3 -m components.RGB: blue when released, green when pressed; Ctrl+C stops.
+Run python3 -m components.RGB: white when released, magenta when pressed; Ctrl+C stops.
 Channels 1/2/3 also overlap the main program's valve assignments; keep tests isolated from those loads.
 LIS3DH: I2C bus 1, SDA BCM2, SCL BCM3; address 0x18 or 0x19.
 LIS3DH optional interrupt defaults to BCM4 and conflicts with the stepper if enabled.

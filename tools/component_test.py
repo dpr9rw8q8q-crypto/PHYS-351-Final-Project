@@ -1,6 +1,5 @@
 """Touchscreen component tester. Outputs stay inactive in settings; Run activates the component."""
 import json
-import os
 from pathlib import Path
 import signal
 import subprocess
@@ -12,10 +11,42 @@ import traceback
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import website
+from components.pins import ExpanderPin, expander, check_pin_assignments
+from components.drivers.AW9523B import ADDRESS as EXPANDER_ADDRESS
 
 COMPONENTS = {'valve', 'dc', 'stepper', 'distance', 'rgb', 'acceleration', 'io'}
 PIN_FIELDS = {'valve':['pin'], 'dc':['pin'], 'stepper':['a1','a2','b1','b2','sleep'],
               'distance':['trig','echo'], 'rgb':['red','green','blue'], 'acceleration':[], 'io':['pin']}
+
+
+def component_defaults():
+    """Build menu settings from the same constants as standalone components."""
+    from components import RGB, DC_motor, HCSR04, servo_motor, stepper_motor
+    from components.LIS3DH import ADDRESS as ACCELEROMETER_ADDRESS
+
+    assignments = {
+        'valve': {'pin': servo_motor.SOLENOID_PIN},
+        'dc': {'pin': DC_motor.DC_PWM_PIN},
+        'stepper': dict(zip(PIN_FIELDS['stepper'], (*stepper_motor.STEPPER_PINS, stepper_motor.STEPPER_SLEEP_PIN))),
+        'distance': {'trig': HCSR04.HCSR04_TRIG_PIN, 'echo': HCSR04.HCSR04_ECHO_PIN},
+        'rgb': {'red': RGB.RGB_RED_PIN, 'green': RGB.RGB_GREEN_PIN,
+                'blue': RGB.RGB_BLUE_PIN, 'button': RGB.BUTTON_PIN},
+        'acceleration': {},
+        'io': {'pin': expander(0)},
+    }
+    defaults = {}
+    for kind, signals in assignments.items():
+        pins = {}
+        for name, assignment in signals.items():
+            pins[name] = {'type': 'expander' if isinstance(assignment, ExpanderPin) else 'gpio',
+                          'number': assignment.number if isinstance(assignment, ExpanderPin) else assignment,
+                          'address': EXPANDER_ADDRESS}
+        defaults[kind] = dict(component=kind, seconds=3, duty=100 if kind=='dc' and pins['pin']['type']=='expander' else 50, frequency=100, steps=200,
+                              address=ACCELEROMETER_ADDRESS, color=RGB.RGB_IDLE_COLOR,
+                              pressed_color=RGB.RGB_PRESSED_COLOR, direction='cw', mode='pulse',
+                              button=kind=='rgb', active_high=RGB.RGB_ACTIVE_HIGH if kind=='rgb' else True,
+                              pins=pins)
+    return defaults
 
 
 def validate(data, *, preparing=False):
@@ -36,7 +67,6 @@ def validate(data, *, preparing=False):
     supplied = data.get('pins',{})
     if not isinstance(supplied,dict):
         raise ValueError('Choose pin assignments.')
-    used = set()
     for name in fields:
         pin = supplied.get(name)
         if not isinstance(pin,dict) or pin.get('type') not in ('gpio','expander'):
@@ -45,29 +75,25 @@ def validate(data, *, preparing=False):
         n = pin.get('number')
         if type(n) is not int or not 0 <= n <= (27 if source=='gpio' else 15):
             raise ValueError(f'{name}: use BCM 0–27 or expander channel 0–15.')
-        address = pin.get('address',88)
-        if type(address) is not int or address != 88:
+        address = pin.get('address',EXPANDER_ADDRESS)
+        if type(address) is not int or address != EXPANDER_ADDRESS:
             raise ValueError('Expander address is fixed at 0x58.')
         if kind=='distance' and source!='gpio':
             raise ValueError('Ultrasonic trigger and echo require native BCM GPIO.')
-        key = (source, address if source=='expander' else None, n)
-        if key in used:
-            raise ValueError('Each signal must use a different pin.')
-        used.add(key)
         result['pins'][name] = {'type':source,'number':n,'address':address}
-    if any(pin['type']=='expander' for pin in result['pins'].values()):
-        if any(pin['type']=='gpio' and pin['number'] in (2,3) for pin in result['pins'].values()):
-            raise ValueError('BCM 2/3 are reserved for I2C while using the expander.')
+    check_pin_assignments(**{name:pin_assignment(item) for name,item in result['pins'].items()})
     result['duty'] = number('duty',0,100,50)
     result['frequency'] = number('frequency',1,1000,100)
     result['steps'] = number('steps',1,1000,200,True)
     if not preparing and kind=='dc' and result['pins']['pin']['type']=='expander' and result['duty'] not in (0,100):
         raise ValueError('Expander DC control supports 0% or 100%; use GPIO for PWM.')
     result['address'] = number('address',24,25,24,True)
-    result['color'] = data.get('color','blue')
+    from components.RGB import RGBLight, RGB_IDLE_COLOR, RGB_PRESSED_COLOR
+    result['color'] = data.get('color',RGB_IDLE_COLOR)
+    result['pressed_color'] = data.get('pressed_color',RGB_PRESSED_COLOR)
     result['direction'] = data.get('direction','cw')
     result['mode'] = data.get('mode','pulse')
-    if result['color'] not in ('red','green','blue','yellow','cyan','magenta','white'):
+    if any(not isinstance(color,str) or color not in RGBLight.COLORS for color in (result['color'],result['pressed_color'])):
         raise ValueError('Choose an RGB color.')
     if result['direction'] not in ('cw','ccw') or result['mode'] not in ('pulse','read'):
         raise ValueError('Invalid test option.')
@@ -75,31 +101,39 @@ def validate(data, *, preparing=False):
 
 
 def pin_assignment(item):
-    from components.pins import expander
     return item['number'] if item['type']=='gpio' else expander(item['number'], address=item['address'])
 
 
 def input_assignments(data):
     kind = data['component']
-    names = (['echo'] if kind=='distance' else ['button'] if kind=='rgb' and data['button'] else
-             ['pin'] if kind=='io' and data['mode']=='read' else [])
+    if kind == 'distance':
+        names = ['echo']
+    elif kind == 'rgb' and data['button']:
+        names = ['button']
+    elif kind == 'io' and data['mode'] == 'read':
+        names = ['pin']
+    else:
+        names = []
     return [pin_assignment(data['pins'][name]) for name in names]
 
 
 def output_assignments(data):
     """Return only outputs: never drive echo, button, read-input, or I2C pins."""
     kind = data['component']
-    names = (['trig'] if kind=='distance' else [] if kind=='acceleration' or
-             (kind=='io' and data['mode']=='read') else PIN_FIELDS[kind])
+    if kind == 'distance':
+        names = ['trig']
+    elif kind == 'io' and data['mode'] == 'read':
+        names = []
+    else:
+        names = PIN_FIELDS[kind]
     return [pin_assignment(data['pins'][name]) for name in names]
 
 
 def run_test(data):
     # The worker is a separate process, so SIGINT stops long sleeps/motor motion.
-    from components.pins import Pin, expander
+    from components.pins import Pin
     def pin(name):
-        item = data['pins'][name]
-        return item['number'] if item['type']=='gpio' else expander(item['number'],address=item['address'])
+        return pin_assignment(data['pins'][name])
     kind = data['component']
     device = None
     print('REAL HARDWARE TEST:',kind, data,flush=True)
@@ -135,16 +169,21 @@ def run_test(data):
             if not valid:
                 raise RuntimeError('No valid echo. Check trigger/echo, wiring, and power.')
         elif kind=='rgb':
-            from components.RGB import RGBLight
+            from components.RGB import RGBLight, RGB_POLL_INTERVAL
             device = RGBLight()
             device.setup_pins(red=pin('red'),green=pin('green'),blue=pin('blue'),
                               active_high=data['active_high'],button=pin('button') if data['button'] else None)
-            device.set_color(data['color'])
+            if not data['button']:
+                device.set_color(data['color'])
+            last_pressed = None
             deadline = time.monotonic()+data['seconds']
             while time.monotonic()<deadline:
                 if data['button']:
-                    print('Button: '+('PRESSED' if device.is_pressed() else 'released'),flush=True)
-                time.sleep(.15)
+                    pressed = device.update_button(data['color'], data['pressed_color'])
+                    if pressed != last_pressed:
+                        print('Button: '+('PRESSED' if pressed else 'released'),flush=True)
+                        last_pressed = pressed
+                time.sleep(RGB_POLL_INTERVAL)
         elif kind=='acceleration':
             from components.LIS3DH import LIS3DH
             device = LIS3DH()
@@ -189,7 +228,8 @@ class TestManager:
         return self.process is not None and self.process.poll() is None
 
     def _release_idle(self):
-        pins = [(pin,self.idle_values[key]) for key,pin in self.idle_pins.items()] + [(pin,False) for pin in self.idle_inputs.values()]
+        pins = [(pin, self.idle_values[key]) for key, pin in self.idle_pins.items()]
+        pins.extend((pin, False) for pin in self.idle_inputs.values())
         self.idle_pins, self.idle_inputs, self.idle_values = {}, {}, {}
         error = None
         for pin, inactive in pins:
@@ -251,7 +291,7 @@ class TestManager:
     def start(self, data):
         data = validate(data)
         with self.lock:
-            if self.process is not None and self.process.poll() is None:
+            if self._running():
                 raise ValueError('A test is still running. Press Stop and wait for cleanup.')
             if self.selection != data or self.idle_error:
                 raise ValueError('Prepare the selected pins inactive before running the test.')
@@ -265,7 +305,7 @@ class TestManager:
 
     def stop(self):
         with self.lock:
-            if self.process is not None and self.process.poll() is None:
+            if self._running():
                 if not self.stopping:
                     self.process.send_signal(signal.SIGINT)
                     self.stopping = True
@@ -281,11 +321,23 @@ class TestManager:
                     self.idle_error = None
                 except Exception as error:
                     self.idle_error = str(error)
-            state = ('Stopping…' if self.stopping else 'Running') if running else 'Ready' if self.process is None else 'Error — see details' if code!=0 else 'Stopped' if self.stopping else 'Completed'
+            if running:
+                state = 'Stopping…' if self.stopping else 'Running'
+            elif self.process is None:
+                state = 'Ready'
+            elif code != 0:
+                state = 'Error — see details'
+            else:
+                state = 'Stopped' if self.stopping else 'Completed'
             if self.idle_error:
                 state = self.idle_error
             elif not running and self.selection is not None:
-                state += (' · RGB outputs HIGH (off)' if any(self.idle_values.values()) else ' · outputs LOW') if self.idle_pins else ' · inputs only'
+                if not self.idle_pins:
+                    state += ' · inputs only'
+                elif any(self.idle_values.values()):
+                    state += ' · RGB outputs HIGH (off)'
+                else:
+                    state += ' · outputs LOW'
             output = ''
             if self.process is not None and self.log_path.exists():
                 with self.log_path.open('rb') as log:
@@ -309,7 +361,15 @@ class TestHandler(website.OrderRequestHandler):
     manager = None
 
     def do_GET(self):
-        if self.path=='/api/test/status':
+        if self.path=='/api/test/defaults.js':
+            body = ('window.componentTestDefaults = '+json.dumps(component_defaults())+';').encode()
+            self.send_response(200)
+            self.send_header('Content-Type','application/javascript; charset=utf-8')
+            self.send_header('Cache-Control','no-store')
+            self.send_header('Content-Length',str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path=='/api/test/status':
             self.json_response(self.manager.status())
         else:
             super().do_GET()

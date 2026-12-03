@@ -39,7 +39,7 @@ class DCMotor:
 
     def start(self, freq=10, dc=50):
         """Run continuously; dc is a percentage from 0 to 100.
-        
+
         Args:
             freq (float): Frequency in Hz.
             dc (float): Duty cycle percentage (0–100).
@@ -58,7 +58,7 @@ class DCMotor:
 
     def run(self, freq, dc, duration):
         """Run for duration seconds, then stop.
-        
+
         Args:
             freq (float): Frequency in Hz.
             dc (float): Duty cycle percentage (0–100).
@@ -104,14 +104,6 @@ class DCMotor:
                         finally:
                             self.gpio.cleanup(self.pin)
                             self.claimed = False
-
-
-
-
-
-
-
-
 
 
 # Test

@@ -183,7 +183,6 @@ class HCSR04:
                     self.trigger_claimed = self.echo_claimed = False
 
 
-
 # Test
 
 def main(trig=HCSR04_TRIG_PIN, echo=HCSR04_ECHO_PIN, interval=INTERVAL):

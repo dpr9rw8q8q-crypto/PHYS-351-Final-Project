@@ -65,6 +65,42 @@ class LauncherTests(unittest.TestCase):
             candidate.chmod(0o755)
             self.assertEqual(launcher.choose_python(project),sys.executable)
 
+    def test_complete_hardware_environment_beats_gpio_only_python(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project=Path(tmp)
+            candidate=project/'.venv/bin/python3'
+            candidate.parent.mkdir(parents=True)
+            candidate.touch();candidate.chmod(0o755)
+            def probe(command, **kwargs):
+                if command[-1]=='import sys':
+                    return Mock(returncode=0)
+                complete='adafruit_aw9523' in command[-1]
+                return Mock(returncode=1 if complete and command[0]==sys.executable else 0)
+            with patch.object(launcher.sys,'platform','linux'),patch.object(launcher.subprocess,'run',side_effect=probe):
+                self.assertEqual(launcher.choose_python(project),str(candidate))
+
+    def test_working_expander_venv_beats_gpio_only_system_when_full_dependencies_are_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project=Path(tmp)
+            candidate=project/'.venv/bin/python3'
+            candidate.parent.mkdir(parents=True)
+            candidate.touch();candidate.chmod(0o755)
+            def probe(command, **kwargs):
+                code=command[-1]
+                if code=='import sys':
+                    return Mock(returncode=0)
+                if 'smbus2' in code:
+                    return Mock(returncode=1)
+                available = (command[0]==str(candidate)) == ('adafruit_aw9523' in code)
+                return Mock(returncode=0 if available else 1)
+            with patch.object(launcher.sys,'platform','linux'),patch.object(launcher.subprocess,'run',side_effect=probe):
+                self.assertEqual(launcher.choose_python(project),str(candidate))
+
+    def test_non_hardware_apps_do_not_require_gpio_or_blinka(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(launcher.sys,'platform','linux'), patch.object(launcher.subprocess,'run') as probe:
+            self.assertEqual(launcher.choose_python(Path(tmp),hardware=False),sys.executable)
+            probe.assert_not_called()
+
     def test_helper_launches_demo_with_its_own_log(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
