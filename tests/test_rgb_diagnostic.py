@@ -4,7 +4,7 @@ from io import StringIO
 from pathlib import Path
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from components import RGB
 from tools.demo_hardware import DemoExpander
@@ -33,3 +33,41 @@ class RGBMainTests(unittest.TestCase):
         with patch('components.pins._board',return_value=board),patch.object(RGB,'sleep',side_effect=KeyboardInterrupt),redirect_stdout(StringIO()):
             RGB.main()
         self.assertTrue(all(board.get_pin(n).value for n in (1,2,3)))
+
+
+class RGBButtonUpdateTests(unittest.TestCase):
+    def test_held_color_is_cached_and_release_reverts_on_first_update(self):
+        light=RGB.RGBLight()
+        light.channels=[Mock(),Mock(),Mock()]
+        light.button=Mock()
+        light.button.read.side_effect=[True,True,False,False,True]
+        self.assertFalse(light.update_button())
+        self.assertEqual(light._color,'blue')
+        for pin in light.channels:pin.write.reset_mock()
+        self.assertFalse(light.update_button())
+        for pin in light.channels:pin.write.assert_not_called()
+        self.assertTrue(light.update_button())
+        self.assertEqual(light._color,'green')
+        for pin in light.channels:pin.write.reset_mock()
+        self.assertTrue(light.update_button())
+        for pin in light.channels:pin.write.assert_not_called()
+        self.assertFalse(light.update_button())
+        self.assertEqual(light._color,'blue')
+
+    def test_custom_colors_and_off_invalidate_cached_color(self):
+        light=RGB.RGBLight();light.channels=[Mock(),Mock(),Mock()];light.button=Mock()
+        light.button.read.return_value=False
+        light.update_button(idle_color='red',pressed_color='yellow')
+        self.assertEqual(light._color,'yellow')
+        light.off()
+        for pin in light.channels:pin.write.reset_mock()
+        light.update_button(idle_color='red',pressed_color='yellow')
+        for pin in light.channels:pin.write.assert_called_once()
+
+    def test_color_change_turns_old_channel_off_before_enabling_new_one(self):
+        events=[]
+        light=RGB.RGBLight();light.active_high=False
+        light.channels=[Mock(write=lambda value,n=n:events.append((n,value))) for n in range(3)]
+        light.set_color('blue');events.clear()
+        light.set_color('green')
+        self.assertLess(events.index((2,True)),events.index((1,False)))

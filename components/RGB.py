@@ -26,6 +26,7 @@ class RGBLight:
         self.channels = []
         self.button = None
         self.active_high = True
+        self._color = None
 
     COLORS = {
         "red": (1, 0, 0),
@@ -43,6 +44,7 @@ class RGBLight:
         if len(set(assignments)) != len(assignments):
             raise ValueError("RGB and button signals must use distinct pins.")
         self.active_high = active_high
+        self._color = None
         self.channels = []
         for pin in (red, green, blue):
             self.channels.append(Pin(pin, output=True, initial=not active_high))
@@ -61,8 +63,28 @@ class RGBLight:
             color = tuple(self.COLORS)[color]
         if not isinstance(color, str) or color.lower() not in self.COLORS:
             raise ValueError("Choose red, green, blue, yellow, cyan, magenta, or white.")
-        for pin, enabled in zip(self.channels, self.COLORS[color.lower()]):
+        if len(self.channels) != 3:
+            raise RuntimeError("Call setup_pins before setting a color.")
+        color = color.lower()
+        if color == self._color:
+            return
+        self._color = None
+        # Switch unwanted channels off before lighting the new color, avoiding
+        # a brief mixed-color flash during the separate I2C writes.
+        channels = list(zip(self.channels, self.COLORS[color]))
+        for pin, enabled in sorted(channels, key=lambda item: item[1]):
             pin.write(bool(enabled) == self.active_high)
+        self._color = color
+
+    def update_button(self, idle_color="blue", pressed_color="green"):
+        """Call in your main loop; show pressed_color only while held.
+
+        Returns the current pressed state. No sleeps or waiting inside this
+        method: releasing restores idle_color on the next call.
+        """
+        pressed = self.is_pressed()
+        self.set_color(pressed_color if pressed else idle_color)
+        return pressed
 
     def on(self, color="blue", duration=None):
         """Light the ring until off(), or for duration seconds if given."""
@@ -74,10 +96,12 @@ class RGBLight:
                 self.off()
 
     def off(self):
+        self._color = None
         for pin in self.channels:
             pin.write(not self.active_high)
 
     def close(self):
+        self._color = None
         first_error = None
         for pin in self.channels:
             try:
@@ -98,6 +122,8 @@ class RGBLight:
             raise first_error
 
 
+
+
 # Test: blue when released, green while pressed.
 def main():
     light = RGBLight()
@@ -105,8 +131,8 @@ def main():
         light.setup_pins()
         print("Blue = released; green = pressed. Ctrl+C to stop.")
         while True:
-            light.set_color("green" if light.is_pressed() else "blue")
-            sleep(0.05)
+            light.update_button(idle_color="blue", pressed_color="green")
+            sleep(0.01)
     except KeyboardInterrupt:
         pass
     finally:
