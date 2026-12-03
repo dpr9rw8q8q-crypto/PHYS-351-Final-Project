@@ -81,6 +81,17 @@ async function main(){
     assert.equal(requests.length,previous);
     // A later status poll must not hide the failed preparation.
     await poll();assert(get('start').disabled);
+    failPrepare=false;
+    run("select('rgb')");await flush();
+    const rgb=requests.at(-1).data;
+    assert.equal(rgb.active_high,false);
+    assert.equal(rgb.button,true);
+    for(const [name,number] of [['red',1],['green',2],['blue',3],['button',4]]){
+        assert.equal(rgb.pins[name].type,'expander');
+        assert.equal(rgb.pins[name].number,number);
+        assert.equal(rgb.pins[name].address,0x58);
+    }
+    assert(get('settings').innerHTML.includes('Direct LED (LOW = on)'));
     console.log('Component menu: preparation, pin changes, Run gating, completion, Back, and hardware errors passed.');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

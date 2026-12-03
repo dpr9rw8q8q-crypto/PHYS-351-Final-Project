@@ -20,7 +20,7 @@ from tools.demo_hardware import DemoGPIO, DemoExpander, DemoLGPIO
 def settings(kind, source='gpio'):
     defaults={'valve':[21],'dc':[12],'stepper':[4,22,13,19,26], 'distance':[16,27],
               'rgb':[6,16,20], 'acceleration':[], 'io':[0]}
-    return {'component':kind,'seconds':1,'pins':{name:{'type':source,'number':number,'address':88}
+    return {'component':kind,'seconds':1,'active_high':True,'pins':{name:{'type':source,'number':number,'address':88}
         for name,number in zip(tester.PIN_FIELDS[kind],defaults[kind])}}
 
 
@@ -195,7 +195,7 @@ class IdleOutputTests(unittest.TestCase):
         manager=tester.TestManager();data=settings('stepper')
         pin=Mock()
         with patch('components.pins.Pin',side_effect=[pin,OSError('GPIO busy')]):
-            with self.assertRaisesRegex(RuntimeError,'Cannot hold selected outputs LOW'):
+            with self.assertRaisesRegex(RuntimeError,'Cannot hold selected outputs inactive'):
                 manager.prepare(data)
         pin.close.assert_called_once_with(value=False)
         self.assertFalse(manager.status()['prepared'])
@@ -233,7 +233,21 @@ class IdleOutputTests(unittest.TestCase):
                 manager.start(data)
             manager.release()
 
-    def test_rgb_active_low_is_rejected_to_preserve_low_idle(self):
-        data=settings('rgb');data['active_high']=False
-        with self.assertRaisesRegex(ValueError,'active-HIGH'):
-            tester.validate(data,preparing=True)
+    def test_direct_rgb_menu_and_cleanup_preserve_high_off_level(self):
+        board=DemoExpander()
+        data=settings('rgb')
+        data.update(active_high=False,button=True)
+        data['pins']={name:{'type':'expander','number':number,'address':88} for name,number in [('red',1),('green',2),('blue',3),('button',4)]}
+        manager=tester.TestManager()
+        with patch('components.pins._board',return_value=board):
+            manager.prepare(data)
+            self.assertTrue(all(board.get_pin(n).value for n in (1,2,3)))
+            self.assertIn('HIGH (off)',manager.status()['status'])
+            # Reclaim after a test that has activated the selected LED.
+            manager._release_idle()
+            board.get_pin(2).value=False
+            manager.restore_pending=True
+            manager.status()
+            self.assertTrue(all(board.get_pin(n).value for n in (1,2,3)))
+            manager.release()
+            self.assertTrue(all(board.get_pin(n).value for n in (1,2,3)))

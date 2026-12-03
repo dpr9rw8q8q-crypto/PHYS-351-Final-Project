@@ -9,7 +9,6 @@ if __package__ in (None, ""):
     __package__ = "components"
 
 
-import argparse
 from time import sleep
 
 from .pins import Pin, expander
@@ -99,40 +98,14 @@ class RGBLight:
             raise first_error
 
 
-
-
-
-
-# Test
-
-def main(argv=None):
-    parser = argparse.ArgumentParser(description='RGB button on AW9523 0x58: R1/G2/B3, switch4.')
-    parser.add_argument('--diagnostic', action='store_true', help='cycle colors first and print the raw switch level every second')
-    args = parser.parse_args(argv)
+# Test: blue when released, green while pressed.
+def main():
     light = RGBLight()
     try:
         light.setup_pins()
-        print(f'RGB pins: red={RGB_RED_PIN}, green={RGB_GREEN_PIN}, blue={RGB_BLUE_PIN}; switch={BUTTON_PIN}', flush=True)
-        print('Direct 3.3 V common-anode wiring: LOW lights a color, HIGH switches it off.' if not RGB_ACTIVE_HIGH else 'Active-HIGH driver wiring.', flush=True)
-        print('Switch needs a 10 kΩ pull-up to 3.3 V, with its other contact to GND.', flush=True)
-        if args.diagnostic:
-            for color in ('red','green','blue'):
-                print(f'LED test: {color}', flush=True)
-                light.set_color(color)
-                sleep(1)
-            light.off()
-        print("Blue = idle; green = pressed. Ctrl+C to stop.", flush=True)
-        last = None
-        ticks = 0
+        print("Blue = released; green = pressed. Ctrl+C to stop.")
         while True:
-            pressed = light.is_pressed()
-            if pressed != last:
-                light.on(color="green" if pressed else "blue")
-                last = pressed
-                print(f'Button: {"PRESSED" if pressed else "released"} · raw={int(not pressed)}', flush=True)
-            elif args.diagnostic and ticks % 20 == 0:
-                print(f'Button raw={int(not pressed)} (released=1, pressed=0)', flush=True)
-            ticks += 1
+            light.set_color("green" if light.is_pressed() else "blue")
             sleep(0.05)
     except KeyboardInterrupt:
         pass

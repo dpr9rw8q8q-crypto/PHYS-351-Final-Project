@@ -46,12 +46,13 @@ Never power coils directly from the expander or Pi GPIO.
 These HIGH/LOW solenoid outputs are not position control for a three-wire servo.
 
 OPTIONAL COMPONENT TESTS (not part of the main drink sequence)
-RGB module defaults: red BCM6, green BCM16, blue BCM20; button BCM5.
-The current active-high default assumes appropriate driver circuitry.
-A common-anode LED wired directly needs different polarity; check the actual module.
-Use current-limiting resistors and voltage-appropriate drivers.
-Button input needs an external pull-up to 3.3 V; AW9523B has no internal pulls.
-RGB green BCM16 conflicts with the main sensor trigger if both are attached/active.
+RGB direct Adafruit #3350 defaults: AW9523 0x58 channels red=1, green=2, blue=3, button=4.
+LED common anode -> 3.3 V; color cathodes -> channels 1/2/3. LOW lights each color; HIGH turns it off.
+Switch contacts are separate: one -> GND; other -> channel 4.
+External 10 kΩ pull-up from channel 4 to 3.3 V is required; AW9523 has no internal pulls.
+The #3350 has built-in LED resistors. Do not connect a 5/6 V LED supply directly to this 3.3 V expander.
+Run python3 -m components.RGB: blue when released, green when pressed; Ctrl+C stops.
+Channels 1/2/3 also overlap the main program's valve assignments; keep tests isolated from those loads.
 LIS3DH: I2C bus 1, SDA BCM2, SCL BCM3; address 0x18 or 0x19.
 LIS3DH optional interrupt defaults to BCM4 and conflicts with the stepper if enabled.
 The main program does not currently use RGB/button or acceleration readings.

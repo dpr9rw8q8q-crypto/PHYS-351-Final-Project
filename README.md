@@ -28,7 +28,7 @@ python3 -m components.drivers.AW9523B --help
 python3 tools/gpio_report.py --help
 ```
 
-The sensor, valve, motor, and RGB tests operate real hardware. `--help` only prints usage.
+The sensor, valve, motor, and RGB tests operate real hardware. The RGB test runs until Ctrl+C.
 
 After updating the Pi repository, replace the old desktop shortcuts with the files from `shortcuts/`; they now locate `tools/pi_launcher.py`. Keep the complete folder structure together. The three entry-point commands (`main.py`, `demo.py`, and `website.py`) are unchanged.
 
@@ -507,9 +507,9 @@ These settings apply to main, demo, and website-only shortcuts because all use t
 
 ### Touchscreen component tester
 
-Opening a component's settings or changing its selected pins now claims its output pins and holds them LOW immediately, on both BCM GPIO and AW9523 expander channels. Run Test stays disabled until that preparation succeeds. Only Run activates the test; completion or Stop restores the LOW idle outputs while the component settings remain open. Returning to the component list or closing the tester writes LOW before releasing its selected outputs. Do not run another hardware app alongside the tester.
+Opening a component's settings or changing its selected pins now claims its output pins and holds them inactive immediately, on both BCM GPIO and AW9523 expander channels. Active-HIGH outputs idle LOW; direct common-anode RGB outputs idle HIGH (off). Run Test stays disabled until that preparation succeeds. Only Run activates the test; completion or Stop restores the inactive outputs while the component settings remain open. Returning to the component list or closing the tester writes their inactive level before releasing its selected outputs. Do not run another hardware app alongside the tester.
 
-Inputs (ultrasonic echo, RGB button, and digital Read input) are never driven LOW or HIGH. Ultrasonic trigger pulses, DC PWM/duty, RGB color selection, and stepper sequencing still operate normally during Run; Run does not force all motor signals HIGH together. The tester uses active-HIGH RGB control to keep electrical LOW as its idle level. The shared RGB driver still supports active-LOW wiring outside this tester.
+Inputs (ultrasonic echo, RGB button, and digital Read input) are never driven LOW or HIGH. Ultrasonic trigger pulses, DC PWM/duty, RGB color selection, and stepper sequencing still operate normally during Run; Run does not force all motor signals HIGH together. The RGB tester defaults to direct common-anode wiring: LOW turns a color on and HIGH turns it off. The MOSFET driver option uses active-HIGH polarity.
 
 Copy `shortcuts/comp test.desktop` to the Pi desktop and allow launching if prompted. Keep the whole repository, including `tools/` and `components/`, together. The shortcut opens a fullscreen Chromium menu without a terminal. Close the tea-maker/demo first; the program shortcuts share a lock to prevent simultaneous hardware use.
 
@@ -701,3 +701,6 @@ endpoint and never opens a real controller.
 
 
 AW9523 `AttributeError: module 'board' has no attribute 'I2C'`: the helper supports both `board.I2C()` and `busio.I2C(board.SCL, board.SDA)`. Update `components/drivers/AW9523B.py` on the Pi. If the imported module also lacks SCL/SDA, inspect it with `python3 -c "import board; print(board.__file__); print('SCL:', hasattr(board, 'SCL'), 'SDA:', hasattr(board, 'SDA'))"`. Rename a project-local `board.py` if it shadows Blinka, or correct the Python environment so `import board` comes from `adafruit-blinka`. Do not install the unrelated package named `board`. See [Adafruit's Blinka setup](https://learn.adafruit.com/circuitpython-on-raspberrypi-linux/installing-circuitpython-on-raspberry-pi).
+
+
+Direct Adafruit #3350 RGB button test: `python3 -m components.RGB` selects blue while released and green while pressed. Ctrl+C stops the test and switches the LEDs off. Defaults are AW9523 0x58 channels R=1, G=2, B=3, switch=4. Connect the common LED anode to 3.3 V and its color cathodes directly to channels 1/2/3. The two switch contacts are separate from the LED: connect one to GND and the other to channel 4, with a 10 kΩ pull-up from channel 4 to 3.3 V. The AW9523 has no internal pulls. See [button pin functions](https://www.adafruit.com/product/3350) and [external pull-up example](https://learn.adafruit.com/adafruit-aw9523-gpio-expander-and-led-driver/python-circuitpython).
