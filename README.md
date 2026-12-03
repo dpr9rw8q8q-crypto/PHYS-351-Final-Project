@@ -505,7 +505,7 @@ Copy `shortcuts/comp test.desktop` to the Pi desktop and allow launching if prom
 
 1. Choose **Solenoid valve**, **DC motor**, **Stepper motor**, **Ultrasonic sensor**, **RGB light / button**, **Accelerometer**, or **GPIO / AW9523**.
 2. Tap a number to open the on-screen keypad. Tap digits, then **Done**. No keyboard is required.
-3. **BCM** means a native Pi GPIO number (0–27), not a physical header position. Tap **BCM / EXP** to switch to an expander channel (0–15). Tap an expander address to cycle 0x58–0x5B. Ultrasonic signals require native GPIO. LIS3DH uses I²C on BCM 2/3 with address 0x18 or 0x19.
+3. **BCM** means a native Pi GPIO number (0–27), not a physical header position. Each pin has **Pi GPIO** and **Expander** buttons. Choose **Expander**, then tap its channel number to enter 0–15. Tap an expander address to cycle 0x58–0x5B. Ultrasonic signals require native GPIO. LIS3DH uses I²C on BCM 2/3 with address 0x18 or 0x19.
 4. Adjust duration (maximum 99 seconds), motor duty/frequency, step count/direction, RGB color, optional button, or digital input/output mode as appropriate.
 5. Press **Run Test**. **Details** shows readings, tracebacks, and cleanup messages. **Stop** interrupts the test and attempts output shutdown; **×** stops an active test and closes the tester.
 

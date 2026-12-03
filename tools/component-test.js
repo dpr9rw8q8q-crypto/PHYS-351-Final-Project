@@ -27,7 +27,12 @@ function select(key){
     $('title').textContent=catalog[key].title; $('start').disabled=false;
     $('status').textContent='Set pins, then Run Test.'; render();
 }
-function numeric(name,current,pin=false){return `<div class="field"><label>${labels[name]}</label><div class="row"><button type="button" class="number" data-number="${name}" data-pin="${pin}">${current}</button>${pin&&choice!=='distance'?`<button type="button" class="source" data-source="${name}">${config.pins[name].type==='gpio'?'BCM':'EXP'}</button>`:''}${pin&&config.pins[name].type==='expander'?`<button type="button" class="address" data-address="${name}">0x${config.pins[name].address.toString(16).toUpperCase()}</button>`:''}</div></div>`;}
+function numeric(name,current,pin=false){
+    const assignment=pin?config.pins[name]:null;
+    const expander=assignment?.type==='expander';
+    const source=pin&&choice!=='distance'?`<div class="row pin-source" role="group" aria-label="${labels[name]} board">${[['gpio','Pi GPIO'],['expander','Expander']].map(([type,title])=>`<button type="button" class="source ${assignment.type===type?'selected':''}" data-source="${name}" data-type="${type}" aria-pressed="${assignment.type===type}">${title}</button>`).join('')}</div>`:'';
+    return `<div class="field"><label>${labels[name]}${pin?` · ${expander?'channel 0–15':'BCM 0–27'}`:''}</label>${source}<div class="row"><button type="button" class="number" data-number="${name}" data-pin="${pin}">${current}</button>${expander?`<button type="button" class="address" data-address="${name}" aria-label="Expander address for ${labels[name]}">0x${assignment.address.toString(16).toUpperCase()}</button>`:''}</div></div>`;
+}
 function options(name,values){return `<div class="option">${values.map(([key,title])=>`<button type="button" data-option="${name}" data-value="${key}" class="${String(config[name])===String(key)?'selected':''}">${title}</button>`).join('')}</div>`;}
 function render(){
     let html='<div class="grid">';
@@ -48,10 +53,10 @@ function render(){
     if(choice==='acceleration')html+='<p class="note">I²C uses BCM 2 (SDA) and BCM 3 (SCL). Choose the device address:</p>'+options('address',[[24,'0x18'],[25,'0x19']]);
     if(choice==='io')html+=options('mode',[['pulse','Timed HIGH → LOW'],['read','Read input']]);
     if(choice==='distance')html+='<p class="note">Native BCM pins only. Echo needs safe 3.3 V level shifting.</p>';
-    if(Object.values(config.pins).some(p=>p.type==='expander'))html+='<p class="note">EXP = AW9523 channel 0–15. Tap the address to change 0x58–0x5B. I²C uses BCM 2/3.</p>';
+    if(Object.values(config.pins).some(p=>p.type==='expander'))html+='<p class="note">Expander = AW9523 channel 0–15. Tap the channel number to choose a value. Tap the address to change 0x58–0x5B. I²C uses BCM 2/3.</p>';
     $('settings').innerHTML=html; $('settings').disabled=running||pending;
     $('settings').querySelectorAll('[data-number]').forEach(button=>button.onclick=()=>openKeys(button.dataset.number,button.dataset.pin==='true'));
-    $('settings').querySelectorAll('[data-source]').forEach(button=>button.onclick=()=>{const p=config.pins[button.dataset.source];p.type=p.type==='gpio'?'expander':'gpio';if(p.number>15&&p.type==='expander')p.number=0;render();});
+    $('settings').querySelectorAll('[data-source]').forEach(button=>button.onclick=()=>{const p=config.pins[button.dataset.source];p.type=button.dataset.type;if(p.number>15&&p.type==='expander')p.number=0;render();});
     $('settings').querySelectorAll('[data-address]').forEach(button=>button.onclick=()=>{const p=config.pins[button.dataset.address];p.address=p.address===91?88:p.address+1;render();});
     $('settings').querySelectorAll('[data-option]').forEach(button=>button.onclick=()=>{let v=button.dataset.value; if(v==='true'||v==='false')v=v==='true';if(button.dataset.option==='address')v=Number(v);config[button.dataset.option]=v;render();});
     if($('use-button'))$('use-button').onchange=event=>{config.button=event.target.checked;render();};
@@ -59,7 +64,7 @@ function render(){
 function openKeys(name,pin){
     if(running||pending)return;
     edit={name,pin};value=String(pin?config.pins[name].number:config[name]);fresh=true;
-    $('key-title').textContent=labels[name]+(pin?(config.pins[name].type==='gpio'?' · BCM 0–27':' · EXP 0–15'):'');
+    $('key-title').textContent=labels[name]+(pin?(config.pins[name].type==='gpio'?' · BCM 0–27':' · Expander 0–15'):'');
     $('key-value').textContent=value;$('keypad').hidden=false;
 }
 for(const key of ['1','2','3','4','5','6','7','8','9','Clear','0','⌫','.']){
