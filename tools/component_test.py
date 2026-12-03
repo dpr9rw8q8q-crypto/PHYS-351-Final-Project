@@ -47,14 +47,12 @@ def validate(data, *, preparing=False):
         n = pin.get('number')
         if type(n) is not int or not 0 <= n <= (27 if source=='gpio' else 15):
             raise ValueError(f'{name}: use BCM 0–27 or expander channel 0–15.')
-        address = pin.get('address')
-        if address is not None and (type(address) is not int or address not in range(88,92)):
-            raise ValueError('Expander address must be Auto or 0x58–0x5B.')
+        address = pin.get('address',88)
+        if type(address) is not int or address != 88:
+            raise ValueError('Expander address is fixed at 0x58.')
         if kind=='distance' and source!='gpio':
             raise ValueError('Ultrasonic trigger and echo require native BCM GPIO.')
         key = (source, address if source=='expander' else None, n)
-        if source=='expander' and any(old[0]=='expander' and old[2]==n and (old[1] is None or address is None) for old in used):
-            raise ValueError('Each signal must use a different channel; choose explicit addresses when using multiple expanders.')
         if key in used:
             raise ValueError('Each signal must use a different pin.')
         used.add(key)

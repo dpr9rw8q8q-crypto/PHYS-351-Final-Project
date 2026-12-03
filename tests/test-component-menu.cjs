@@ -55,14 +55,11 @@ async function main(){
     await get('start').onclick();
     assert.equal(requests.length,count);
     assert.equal(requests.at(-1).data.pins.pin.type,'expander');
-    assert.equal(requests.at(-1).data.pins.pin.address,null);
-    assert(get('settings').innerHTML.includes('>Auto</button>'));
+    assert.equal(requests.at(-1).data.pins.pin.address,0x58);
+    assert(get('settings').innerHTML.includes('0x58'));
+    assert.equal(get('settings').querySelectorAll('[data-address]').length,0);
     finish({ok:true,status:200,json:async()=>({running:false,prepared:true,status:'Ready · outputs LOW'})});
     await flush();response=null;
-    // Explicit selection remains available when multiple boards are connected.
-    get('settings').querySelectorAll('[data-address]')[0].onclick();
-    await flush();
-    assert.equal(requests.at(-1).data.pins.pin.address,0x58);
     await get('start').onclick();
     assert.equal(requests.at(-1).url,'/api/test/start');
     assert(get('settings').disabled);

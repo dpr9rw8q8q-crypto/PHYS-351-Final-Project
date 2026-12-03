@@ -22,7 +22,7 @@ function select(key){
     if(running||pending)return;
     choice=key;
     config={component:key,seconds:3,duty:50,frequency:100,steps:200,address:24,color:'blue',direction:'cw',mode:'pulse',button:false,active_high:true,pins:{}};
-    for(const [name,number] of Object.entries(catalog[key].pins))config.pins[name]={type:key==='io'?'expander':'gpio',number,address:null};
+    for(const [name,number] of Object.entries(catalog[key].pins))config.pins[name]={type:key==='io'?'expander':'gpio',number,address:88};
     $('menu').hidden=true; $('settings').hidden=false; $('back').hidden=false;
     $('title').textContent=catalog[key].title; $('start').disabled=false;
     $('status').textContent='Setting selected outputs LOW…'; render();
@@ -31,7 +31,7 @@ function numeric(name,current,pin=false){
     const assignment=pin?config.pins[name]:null;
     const expander=assignment?.type==='expander';
     const source=pin&&choice!=='distance'?`<div class="row pin-source" role="group" aria-label="${labels[name]} board">${[['gpio','Pi GPIO'],['expander','Expander']].map(([type,title])=>`<button type="button" class="source ${assignment.type===type?'selected':''}" data-source="${name}" data-type="${type}" aria-pressed="${assignment.type===type}">${title}</button>`).join('')}</div>`:'';
-    return `<div class="field"><label>${labels[name]}${pin?` · ${expander?'channel 0–15':'BCM 0–27'}`:''}</label>${source}<div class="row"><button type="button" class="number" data-number="${name}" data-pin="${pin}">${current}</button>${expander?`<button type="button" class="address" data-address="${name}" aria-label="Expander address for ${labels[name]}">${assignment.address===null?'Auto':'0x'+assignment.address.toString(16).toUpperCase()}</button>`:''}</div></div>`;
+    return `<div class="field"><label>${labels[name]}${pin?` · ${expander?'channel 0–15':'BCM 0–27'}`:''}</label>${source}<div class="row"><button type="button" class="number" data-number="${name}" data-pin="${pin}">${current}</button>${expander?'<span class="address">0x58</span>':''}</div></div>`;
 }
 function options(name,values){return `<div class="option">${values.map(([key,title])=>`<button type="button" data-option="${name}" data-value="${key}" class="${String(config[name])===String(key)?'selected':''}">${title}</button>`).join('')}</div>`;}
 function render(){
@@ -53,12 +53,11 @@ function render(){
     if(choice==='acceleration')html+='<p class="note">I²C uses BCM 2 (SDA) and BCM 3 (SCL). Choose the device address:</p>'+options('address',[[24,'0x18'],[25,'0x19']]);
     if(choice==='io')html+=options('mode',[['pulse','Timed HIGH → LOW'],['read','Read input']]);
     if(choice==='distance')html+='<p class="note">Native BCM pins only. Echo needs safe 3.3 V level shifting.</p>';
-    if(Object.values(config.pins).some(p=>p.type==='expander'))html+='<p class="note">Expander = AW9523 channel 0–15. Tap the channel number to choose a value. Auto detects a single connected board. If multiple boards are found, tap Auto to choose the address shown in the error. I²C uses BCM 2/3.</p>';
+    if(Object.values(config.pins).some(p=>p.type==='expander'))html+='<p class="note">Expander = AW9523 channel 0–15. Tap the channel number to choose a value. The board address is fixed at 0x58. I²C uses BCM 2/3.</p>';
     html+='<p class="note">Selected outputs are held LOW here. Run Test activates the component; Stop returns outputs LOW. Inputs remain inputs.</p>';
     $('settings').innerHTML=html; $('settings').disabled=running||pending;
     $('settings').querySelectorAll('[data-number]').forEach(button=>button.onclick=()=>openKeys(button.dataset.number,button.dataset.pin==='true'));
     $('settings').querySelectorAll('[data-source]').forEach(button=>button.onclick=()=>{const p=config.pins[button.dataset.source];p.type=button.dataset.type;if(p.number>15&&p.type==='expander')p.number=0;render();});
-    $('settings').querySelectorAll('[data-address]').forEach(button=>button.onclick=()=>{const p=config.pins[button.dataset.address];p.address=p.address===null?88:p.address===91?null:p.address+1;render();});
     $('settings').querySelectorAll('[data-option]').forEach(button=>button.onclick=()=>{let v=button.dataset.value; if(v==='true'||v==='false')v=v==='true';if(button.dataset.option==='address')v=Number(v);config[button.dataset.option]=v;render();});
     if($('use-button'))$('use-button').onchange=event=>{config.button=event.target.checked;render();};
     prepareSelection();

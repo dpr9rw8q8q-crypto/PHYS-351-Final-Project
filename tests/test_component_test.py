@@ -43,11 +43,11 @@ class ComponentTesterTests(unittest.TestCase):
 
     def test_expander_address_and_i2c_conflict(self):
         d=settings('stepper')
-        d['pins']['a1']={'type':'expander','number':0,'address':90}
+        d['pins']['a1']={'type':'expander','number':0,'address':88}
         d['pins']['a2']['number']=2
         with self.assertRaisesRegex(ValueError,'reserved for I2C'):tester.validate(d)
         d['pins']['a2']['number']=22
-        self.assertEqual(tester.validate(d)['pins']['a1']['address'],90)
+        self.assertEqual(tester.validate(d)['pins']['a1']['address'],88)
 
     def test_all_component_workers_use_drivers_and_close_outputs(self):
         acceleration=Mock()

@@ -12,7 +12,7 @@ if __package__ in (None, ""):
 import argparse
 
 ADDRESS = 0x58
-ADDRESSES = range(0x58, 0x5C)
+ADDRESSES = (ADDRESS,)
 
 WIRING = """AW9523B -> Raspberry Pi (40-pin header)
   VIN/VCC -> 3.3 V (pin 1)
@@ -22,10 +22,9 @@ WIRING = """AW9523B -> Raspberry Pi (40-pin header)
 
 Share SDA and SCL with other I2C devices, each at a unique address.
 Do not use GPIO2 or GPIO3 for unrelated signals while using I2C.
-Default address: 0x58 (Adafruit A0/A1 jumpers allow 0x59-0x5B).
+Project expander address: fixed at 0x58.
 INT and RST are optional on the Adafruit breakout.
-expander(n) in components.pins auto-detects one board on first use.
-Use expander(n, address=0x59) with multiple boards.
+expander(n) in components.pins uses 0x58 directly without auto-detection.
 Expander pins 0-15 are separate from the Pi's GPIO numbers.
 For a button, use an external 10 kΩ pull-up to 3.3 V and switch to GND.
 Digital I/O only in this helper: use Pi pins for precise pulses and PWM.
@@ -63,7 +62,7 @@ def scan_i2c():
 
 
 def detect_aw9523():
-    """Read chip ID at the four possible addresses without resetting any pins."""
+    """Check chip ID at fixed address 0x58 without resetting any pins."""
     i2c = open_i2c()
     if not i2c.try_lock():
         raise RuntimeError('I2C bus is busy; stop other hardware apps and retry.')
@@ -84,25 +83,13 @@ def detect_aw9523():
         i2c.unlock()
 
 
-def auto_address():
-    found = detect_aw9523()
-    if not found:
-        raise RuntimeError('No AW9523 found. Enable I2C, then check VIN=3.3 V, GND, SDA=GPIO2, SCL=GPIO3.')
-    if len(found) > 1:
-        addresses = ', '.join(f'0x{address:02X}' for address in found)
-        raise RuntimeError(f'Multiple AW9523 boards found ({addresses}). Choose a board address explicitly.')
-    return found[0]
-
-
 def parse_address(value):
-    if value.lower() == 'auto':
-        return 'auto'
     try:
         address = int(value, 0)
     except ValueError:
-        raise argparse.ArgumentTypeError('Use auto or an address from 0x58 to 0x5B.')
+        raise argparse.ArgumentTypeError('The expander board uses fixed address 0x58.')
     if address not in ADDRESSES:
-        raise argparse.ArgumentTypeError('Use auto or an address from 0x58 to 0x5B.')
+        raise argparse.ArgumentTypeError('The expander board uses fixed address 0x58.')
     return address
 
 
@@ -112,9 +99,9 @@ class AW9523B:
 
     def setup_pins(self, address=ADDRESS):
         """Initialize the board once. The driver resets all pins to inputs."""
+        if type(address) is not int or address != ADDRESS:
+            raise ValueError('The expander board uses fixed address 0x58.')
         import adafruit_aw9523
-        if address == 'auto':
-            address = auto_address()
         self.expander = adafruit_aw9523.AW9523(open_i2c(), address=address)
 
     def get_pin(self, number):
@@ -135,8 +122,8 @@ def main():
         description="Print AW9523B wiring, scan I2C, or read/write a digital pin.",
         epilog="Each read/write test initializes the board and resets its pin modes.",
     )
-    parser.add_argument("--address", type=parse_address, default="auto", metavar="auto|0x58-0x5B",
-                        help="auto-detect one AW9523 by default; select explicitly if multiple boards are connected")
+    parser.add_argument("--address", type=parse_address, default=ADDRESS, metavar="0x58",
+                        help="fixed project expander address: 0x58")
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("wiring", help="show the wiring without hardware")
     commands.add_parser("scan", help="list responding I2C addresses")
@@ -163,11 +150,11 @@ def main():
             print("I2C addresses:", " ".join(f"0x{addr:02X}" for addr in addresses) or "none")
             for addr in addresses:
                 if addr in ADDRESSES:
-                    print(f"0x{addr:02X} is in the AW9523B address range.")
+                    print(f"0x{addr:02X} is the configured expander address.")
             return
 
         board_io = AW9523B()
-        address = auto_address() if args.address == "auto" else args.address
+        address = args.address
         print(f"Using AW9523 at 0x{address:02X}")
         board_io.setup_pins(address)
         pin = board_io.get_pin(args.pin)
