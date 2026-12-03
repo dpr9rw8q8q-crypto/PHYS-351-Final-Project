@@ -97,6 +97,8 @@ async function main(){
         assert.equal(rgb.pins[name].address,0x58);
     }
     assert(get('settings').innerHTML.includes('Direct LED (LOW = on)'));
+    assert(get('settings').innerHTML.includes('data-value="orange"'));
+    assert(get('settings').innerHTML.includes('data-value="purple"'));
     assert(!get('settings').querySelectorAll('[data-number]').some(button=>button.dataset.number==='seconds'));
     assert(get('settings').innerHTML.includes('until Stop'));
     run("select('dc')");await flush();

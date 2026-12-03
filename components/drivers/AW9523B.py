@@ -27,7 +27,8 @@ INT and RST are optional on the Adafruit breakout.
 expander(n) in components.pins uses 0x58 directly without auto-detection.
 Expander pins 0-15 are separate from the Pi's GPIO numbers.
 For a button, use an external 10 kΩ pull-up to 3.3 V and switch to GND.
-Digital I/O only in this helper: use Pi pins for precise pulses and PWM.
+Digital I/O uses GPIO mode; direct RGB LEDs also support 8-bit current dimming.
+Use Pi pins for precise pulses or PWM to motor drivers.
 Use a driver for motors, servos, or solenoids; don't power them from the board.
 """
 
@@ -106,6 +107,38 @@ class AW9523B:
         if self.expander is None:
             raise RuntimeError("Call setup_pins() first.")
         return self.expander.get_pin(number)
+
+    def configure_led(self, number):
+        """Enable one current-sink LED channel, leaving other pins unchanged."""
+        self.get_pin(number)  # Validate the channel and initialized board.
+        mask = 1 << number
+        # Do not silently use full current with an older library lacking this property.
+        if not hasattr(self.expander, 'constant_current_range'):
+            raise RuntimeError('Update adafruit-circuitpython-aw9523: LED current-range control is required.')
+        # Lowest range: approximately 9.3 mA full scale, not the 37 mA default.
+        self.expander.constant_current_range = 3
+        self.expander.set_constant_current(number, 0)
+        self.expander.LED_modes |= mask
+        self.expander.directions |= mask
+
+    def set_led_current(self, number, brightness):
+        if type(brightness) is not int or not 0 <= brightness <= 255:
+            raise ValueError('LED brightness must be an integer from 0 to 255.')
+        self.get_pin(number)
+        self.expander.set_constant_current(number, brightness)
+
+    def disable_led(self, number):
+        """Stop sinking LED current and restore the channel as digital HIGH."""
+        self.get_pin(number)
+        mask = 1 << number
+        try:
+            self.expander.set_constant_current(number, 0)
+        finally:
+            try:
+                self.expander.outputs |= mask  # Preload OFF before GPIO mode.
+            finally:
+                self.expander.LED_modes &= ~mask
+                self.expander.directions |= mask
 
 
 def main():

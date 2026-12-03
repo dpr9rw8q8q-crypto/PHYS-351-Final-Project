@@ -142,6 +142,35 @@ class Pin:
 
 
 
+class LEDOutput:
+    """Dimmable, active-LOW LED cathode on the AW9523 (not a motor output)."""
+
+    def __init__(self, assignment):
+        if not isinstance(assignment, ExpanderPin):
+            raise ValueError('LED dimming requires an expander channel.')
+        self.assignment = assignment
+        self.board = _board(assignment.address)
+        self.digital = Pin(assignment, output=True, initial=True)
+        try:
+            self.board.configure_led(assignment.number)
+        except BaseException:
+            self.close()
+            raise
+
+    def set_brightness(self, brightness):
+        self.board.set_led_current(self.assignment.number, brightness)
+
+    def write(self, value):
+        # Keep digital active-LOW semantics for off() and existing RGB code.
+        self.set_brightness(0 if value else 255)
+
+    def close(self, *, value=True):
+        try:
+            self.board.disable_led(self.assignment.number)
+        finally:
+            self.digital.close(value=True)
+
+
 def main(pin=None, mode="pulse", duration=3):
     """Test a digital pin: timed HIGH, or read continuously until stopped."""
     if mode not in ('pulse', 'read'):

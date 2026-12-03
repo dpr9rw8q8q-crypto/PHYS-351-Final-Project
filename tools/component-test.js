@@ -51,10 +51,10 @@ function render(){
     if(choice==='stepper')html+=options('direction',[['cw','Clockwise'],['ccw','Counterclockwise']]);
     if(choice==='rgb'){
         html+='<p class="note">Released color</p>';
-        html+=options('color',['red','green','blue','yellow','cyan','magenta','white'].map(x=>[x,x]));
-        if(config.button)html+='<p class="note">Pressed color</p>'+options('pressed_color',['red','green','blue','yellow','cyan','magenta','white'].map(x=>[x,x]));
+        html+=options('color',config.colors.map(x=>[x,x.replaceAll('_',' ')]));
+        if(config.button)html+='<p class="note">Pressed color</p>'+options('pressed_color',config.colors.map(x=>[x,x.replaceAll('_',' ')]));
         html+=options('active_high',[[false,'Direct LED (LOW = on)'],[true,'MOSFET driver (HIGH = on)']]);
-        html+='<p class="note">Direct LED: common anode to 3.3 V, R/G/B cathodes to their selected channels. The switch input needs a 10 kΩ pull-up to 3.3 V and its other contact to GND.</p>';
+        html+='<p class="note">Direct expander LEDs use 8-bit hardware current dimming for mixed colors. Common anode to 3.3 V, R/G/B cathodes to their selected channels. The switch input needs a 10 kΩ pull-up to 3.3 V and its other contact to GND.</p>';
         html+=`<label class="check"><input type="checkbox" id="use-button" ${config.button?'checked':''}>Change color while button is held</label>`;
     }
     if(choice==='acceleration')html+='<p class="note">I²C uses BCM 2 (SDA) and BCM 3 (SCL). Choose the device address:</p>'+options('address',[[24,'0x18'],[25,'0x19']]);

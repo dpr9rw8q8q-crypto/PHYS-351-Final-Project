@@ -60,11 +60,25 @@ class DemoPin:
 class DemoExpander:
     def __init__(self):
         self.pins = {}
+        self.led_channels = set()
+        self.brightness = {}
 
     def get_pin(self, number):
         if number not in self.pins:
             self.pins[number] = DemoPin()
         return self.pins[number]
+
+    def configure_led(self, number):
+        self.led_channels.add(number)
+        self.set_led_current(number, 0)
+
+    def set_led_current(self, number, brightness):
+        self.brightness[number] = brightness
+        self.get_pin(number).value = brightness == 0
+
+    def disable_led(self, number):
+        self.set_led_current(number, 0)
+        self.led_channels.discard(number)
 
 
 class DemoLGPIO:

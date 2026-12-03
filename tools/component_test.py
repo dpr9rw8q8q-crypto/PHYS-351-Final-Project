@@ -63,6 +63,7 @@ def component_defaults():
                               pressed_color=RGB.RGB_PRESSED_COLOR, direction='cw', mode='pulse',
                               button=kind=='rgb', active_high=RGB.RGB_ACTIVE_HIGH if kind=='rgb' else True,
                               pins=pins)
+    defaults['rgb']['colors'] = list(RGB.RGBLight.COLORS)
     return defaults
 
 
