@@ -129,9 +129,9 @@ def main():
     light = RGBLight()
     try:
         light.setup_pins()
-        print("Blue = released; green = pressed. Ctrl+C to stop.")
+        print("White = released; magenta = pressed. Ctrl+C to stop.")
         while True:
-            light.update_button(idle_color="blue", pressed_color="green")
+            light.update_button(idle_color="white", pressed_color="magenta")
             sleep(0.01)
     except KeyboardInterrupt:
         pass
