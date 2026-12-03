@@ -5,7 +5,7 @@ const catalog = {
     dc:{title:'DC motor',sub:'PWM speed and timed run',pins:{pin:12}},
     stepper:{title:'Stepper motor',sub:'Four coils + sleep',pins:{a1:4,a2:22,b1:13,b2:19,sleep:26}},
     distance:{title:'Ultrasonic sensor',sub:'HC-SR04 live distance',pins:{trig:16,echo:27}},
-    rgb:{title:'RGB light / button',sub:'Color + switch input',pins:{red:6,green:16,blue:20,button:5}},
+    rgb:{title:'RGB light / button',sub:'Color + switch input',pins:{red:1,green:2,blue:3,button:4}},
     acceleration:{title:'Accelerometer',sub:'LIS3DH live X / Y / Z',pins:{}},
     io:{title:'GPIO / AW9523',sub:'Digital output or input',pins:{pin:0}}
 };
@@ -21,11 +21,11 @@ for(const [key,item] of Object.entries(catalog)){
 function select(key){
     if(running||pending)return;
     choice=key;
-    config={component:key,seconds:3,duty:50,frequency:100,steps:200,address:24,color:'blue',direction:'cw',mode:'pulse',button:false,active_high:true,pins:{}};
-    for(const [name,number] of Object.entries(catalog[key].pins))config.pins[name]={type:key==='io'?'expander':'gpio',number,address:88};
+    config={component:key,seconds:3,duty:50,frequency:100,steps:200,address:24,color:'blue',direction:'cw',mode:'pulse',button:key==='rgb',active_high:key!=='rgb',pins:{}};
+    for(const [name,number] of Object.entries(catalog[key].pins))config.pins[name]={type:key==='io'||key==='rgb'?'expander':'gpio',number,address:88};
     $('menu').hidden=true; $('settings').hidden=false; $('back').hidden=false;
     $('title').textContent=catalog[key].title; $('start').disabled=false;
-    $('status').textContent='Setting selected outputs LOW…'; render();
+    $('status').textContent='Setting selected outputs inactive…'; render();
 }
 function numeric(name,current,pin=false){
     const assignment=pin?config.pins[name]:null;
@@ -47,14 +47,15 @@ function render(){
     if(choice==='stepper')html+=options('direction',[['cw','Clockwise'],['ccw','Counterclockwise']]);
     if(choice==='rgb'){
         html+=options('color',['red','green','blue','yellow','cyan','magenta','white'].map(x=>[x,x]));
-        html+='<p class="note">Active HIGH: RGB outputs stay LOW in settings.</p>';
+        html+=options('active_high',[[false,'Direct LED (LOW = on)'],[true,'MOSFET driver (HIGH = on)']]);
+        html+='<p class="note">Direct LED: common anode to 3.3 V, R/G/B cathodes to channels 1/2/3. Switch channel 4 needs a 10 kΩ pull-up to 3.3 V and its other contact to GND.</p>';
         html+=`<label class="check"><input type="checkbox" id="use-button" ${config.button?'checked':''}>Read button too</label>`;
     }
     if(choice==='acceleration')html+='<p class="note">I²C uses BCM 2 (SDA) and BCM 3 (SCL). Choose the device address:</p>'+options('address',[[24,'0x18'],[25,'0x19']]);
     if(choice==='io')html+=options('mode',[['pulse','Timed HIGH → LOW'],['read','Read input']]);
     if(choice==='distance')html+='<p class="note">Native BCM pins only. Echo needs safe 3.3 V level shifting.</p>';
     if(Object.values(config.pins).some(p=>p.type==='expander'))html+='<p class="note">Expander = AW9523 channel 0–15. Tap the channel number to choose a value. The board address is fixed at 0x58. I²C uses BCM 2/3.</p>';
-    html+='<p class="note">Selected outputs are held LOW here. Run Test activates the component; Stop returns outputs LOW. Inputs remain inputs.</p>';
+    html+='<p class="note">Outputs stay inactive here and after Stop. Direct RGB LEDs idle HIGH (off); other outputs idle LOW. Run Test activates the component. Inputs remain inputs.</p>';
     $('settings').innerHTML=html; $('settings').disabled=running||pending;
     $('settings').querySelectorAll('[data-number]').forEach(button=>button.onclick=()=>openKeys(button.dataset.number,button.dataset.pin==='true'));
     $('settings').querySelectorAll('[data-source]').forEach(button=>button.onclick=()=>{const p=config.pins[button.dataset.source];p.type=button.dataset.type;if(p.number>15&&p.type==='expander')p.number=0;render();});
@@ -105,7 +106,7 @@ function lockControls(){
 }
 async function prepareSelection(){
     prepared=false;pending=true;uiError=false;++requestVersion;lockControls();
-    $('status').textContent='Setting selected outputs LOW…';
+    $('status').textContent='Setting selected outputs inactive…';
     try{update(await post('/api/test/prepare',config));}
     catch(error){showError(error);}
     finally{pending=false;lockControls();}

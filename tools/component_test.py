@@ -1,4 +1,4 @@
-"""Touchscreen component tester. Selected outputs are held LOW in settings; Run activates the component."""
+"""Touchscreen component tester. Outputs stay inactive in settings; Run activates the component."""
 import json
 import os
 from pathlib import Path
@@ -31,9 +31,7 @@ def validate(data, *, preparing=False):
     if type(data.get('button',False)) is not bool or type(data.get('active_high',True)) is not bool:
         raise ValueError('Invalid switch setting.')
     result['button'] = data.get('button',False)
-    result['active_high'] = data.get('active_high',True)
-    if kind=='rgb' and not result['active_high']:
-        raise ValueError('The component tester uses active-HIGH RGB outputs so idle is LOW.')
+    result['active_high'] = data.get('active_high',kind!='rgb')
     fields = PIN_FIELDS[kind] + (['button'] if kind=='rgb' and result['button'] else [])
     supplied = data.get('pins',{})
     if not isinstance(supplied,dict):
@@ -181,6 +179,7 @@ class TestManager:
         self.stopping = False
         self.idle_pins = {}
         self.idle_inputs = {}
+        self.idle_values = {}
         self.selection = None
         self.restore_pending = False
         self.idle_error = None
@@ -190,38 +189,40 @@ class TestManager:
         return self.process is not None and self.process.poll() is None
 
     def _release_idle(self):
-        pins = [*self.idle_pins.values(), *self.idle_inputs.values()]
-        self.idle_pins, self.idle_inputs = {}, {}
+        pins = [(pin,self.idle_values[key]) for key,pin in self.idle_pins.items()] + [(pin,False) for pin in self.idle_inputs.values()]
+        self.idle_pins, self.idle_inputs, self.idle_values = {}, {}, {}
         error = None
-        for pin in pins:
+        for pin, inactive in pins:
             try:
-                pin.close(value=False)
+                pin.close(value=inactive)
             except Exception as problem:
                 error = error or problem
         if error is not None:
             raise RuntimeError(f'Cannot release idle outputs: {error}') from error
 
-    def _hold_low(self, data):
+    def _hold_idle(self, data):
         from components.pins import Pin
         assignments = output_assignments(data)
         inputs = input_assignments(data)
+        inactive = data['component']=='rgb' and not data['active_high']
         # Retain already claimed pins, so ordinary menu edits never release them.
         try:
             for owned, wanted in ((self.idle_pins, assignments), (self.idle_inputs, inputs)):
                 for key in list(owned):
                     if key not in wanted:
-                        owned[key].close(value=False)
+                        owned[key].close(value=self.idle_values.pop(key,False))
                         del owned[key]
             for assignment in assignments:
                 if assignment not in self.idle_pins:
-                    self.idle_pins[assignment] = Pin(assignment, output=True, initial=False)
-                self.idle_pins[assignment].write(False)
+                    self.idle_pins[assignment] = Pin(assignment, output=True, initial=inactive)
+                self.idle_values[assignment] = inactive
+                self.idle_pins[assignment].write(inactive)
             for assignment in inputs:
                 if assignment not in self.idle_inputs:
                     self.idle_inputs[assignment] = Pin(assignment, output=False)
         except Exception as error:
             self._release_idle()
-            raise RuntimeError(f'Cannot hold selected outputs LOW: {error}') from error
+            raise RuntimeError(f'Cannot hold selected outputs inactive: {error}') from error
 
     def prepare(self, data):
         data = validate(data, preparing=True)
@@ -232,7 +233,7 @@ class TestManager:
             self.selection = None
             self.idle_error = None
             try:
-                self._hold_low(data)
+                self._hold_idle(data)
             except Exception as error:
                 self.idle_error = str(error)
                 raise
@@ -253,7 +254,7 @@ class TestManager:
             if self.process is not None and self.process.poll() is None:
                 raise ValueError('A test is still running. Press Stop and wait for cleanup.')
             if self.selection != data or self.idle_error:
-                raise ValueError('Prepare the selected pins LOW before running the test.')
+                raise ValueError('Prepare the selected pins inactive before running the test.')
             self.log_path.parent.mkdir(parents=True,exist_ok=True)
             with self.log_path.open('w',encoding='utf-8') as log:
                 self._release_idle()
@@ -276,7 +277,7 @@ class TestManager:
             if not running and self.restore_pending:
                 self.restore_pending = False
                 try:
-                    self._hold_low(self.selection)
+                    self._hold_idle(self.selection)
                     self.idle_error = None
                 except Exception as error:
                     self.idle_error = str(error)
@@ -284,7 +285,7 @@ class TestManager:
             if self.idle_error:
                 state = self.idle_error
             elif not running and self.selection is not None:
-                state += ' · outputs LOW' if self.idle_pins else ' · inputs only'
+                state += (' · RGB outputs HIGH (off)' if any(self.idle_values.values()) else ' · outputs LOW') if self.idle_pins else ' · inputs only'
             output = ''
             if self.process is not None and self.log_path.exists():
                 with self.log_path.open('rb') as log:
