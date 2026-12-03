@@ -22,6 +22,34 @@ class DetectionTests(unittest.TestCase):
         bus.writeto_then_readfrom.side_effect=read
         return bus
 
+    def test_board_without_i2c_uses_busio_for_detection_scan_and_control(self):
+        bus=self.bus({0x59:0x23});bus.scan.return_value=[0x59]
+        constructor=Mock(return_value=bus)
+        aw=Mock()
+        scl,sda=object(),object()
+        with patch.dict(sys.modules,{
+            'board':types.SimpleNamespace(SCL=scl,SDA=sda),
+            'busio':types.SimpleNamespace(I2C=constructor),
+            'adafruit_aw9523':types.SimpleNamespace(AW9523=aw),
+        }):
+            self.assertEqual(driver.detect_aw9523(),[0x59])
+            self.assertEqual(driver.scan_i2c(),[0x59])
+            device=driver.AW9523B();device.setup_pins(0x59)
+            aw.assert_called_once_with(bus,address=0x59)
+            self.assertEqual(constructor.call_count,3)
+            constructor.assert_called_with(scl,sda)
+
+    def test_wrong_board_module_reports_import_location(self):
+        with patch.dict(sys.modules,{'board':types.SimpleNamespace(__file__='/tmp/board.py')}):
+            with self.assertRaisesRegex(RuntimeError,r'/tmp/board.py.*no I2C or SCL/SDA'):
+                driver.detect_aw9523()
+
+    def test_hardware_bus_error_is_preserved(self):
+        factory=Mock(side_effect=OSError('I2C disabled'))
+        with patch.dict(sys.modules,{'board':types.SimpleNamespace(I2C=factory)}):
+            with self.assertRaisesRegex(OSError,'I2C disabled'):
+                driver.open_i2c()
+
     def test_identifies_all_four_addresses_and_ignores_other_devices(self):
         for address in driver.ADDRESSES:
             with self.subTest(address=address):
@@ -67,6 +95,34 @@ class DetectionTests(unittest.TestCase):
                 a.write(True);a.close();b.close();c.close()
         finally:
             pins._board.cache_clear()
+
+    def test_shared_pin_controls_detected_board_at_every_possible_address(self):
+        from tools.demo_hardware import DemoExpander
+        for address in driver.ADDRESSES:
+            with self.subTest(address=address):
+                pins._board.cache_clear()
+                bus=self.bus({address:0x23})
+                hardware=DemoExpander()
+                constructor=Mock(return_value=hardware)
+                try:
+                    with patch.dict(sys.modules,{
+                        'board':types.SimpleNamespace(I2C=lambda:bus),
+                        'adafruit_aw9523':types.SimpleNamespace(AW9523=constructor),
+                    }):
+                        output=pins.Pin(pins.expander(1),output=True)
+                        constructor.assert_called_once_with(bus,address=address)
+                        self.assertFalse(hardware.get_pin(1).value)
+                        output.write(True)
+                        self.assertTrue(hardware.get_pin(1).value)
+                        output.close()
+                        self.assertFalse(hardware.get_pin(1).value)
+                        # A later explicit assignment reuses the same board,
+                        # without resetting other channels or rescanning I2C.
+                        pins.Pin(pins.expander(2,address=address),output=True).close()
+                        self.assertEqual(constructor.call_count,1)
+                        self.assertEqual(bus.writeto_then_readfrom.call_count,4)
+                finally:
+                    pins._board.cache_clear()
 
     def test_explicit_addresses_bypass_detection_and_missing_board_can_be_retried(self):
         pins._board.cache_clear()

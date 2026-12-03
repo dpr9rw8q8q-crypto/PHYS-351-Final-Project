@@ -89,7 +89,7 @@ class ComponentTesterTests(unittest.TestCase):
             original(pin,assignment,**kwargs)
         device=RGBLight()
         with patch('components.pins.pi_gpio',return_value=gpio),patch.object(pins.Pin,'__init__',init):
-            with self.assertRaises(OSError):device.setup_pins()
+            with self.assertRaises(OSError):device.setup_pins(red=6,green=16,blue=20,button=None)
             device.close()
         self.assertEqual(gpio.levels,{})
 

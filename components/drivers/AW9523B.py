@@ -33,10 +33,27 @@ Use a driver for motors, servos, or solenoids; don't power them from the board.
 """
 
 
-def scan_i2c():
+def open_i2c():
+    """Open Blinka's default I2C bus, supporting older board modules too."""
     import board
 
-    i2c = board.I2C()
+    factory = getattr(board, 'I2C', None)
+    if callable(factory):
+        return factory()
+    if not hasattr(board, 'SCL') or not hasattr(board, 'SDA'):
+        location = getattr(board, '__file__', '(unknown location)')
+        raise RuntimeError(
+            f'Imported board from {location}, but it has no I2C or SCL/SDA pins. '
+            'Check for a local board.py or the unrelated board package shadowing '
+            'Adafruit Blinka. Install adafruit-blinka in the Python environment '
+            'used to run this command.'
+        )
+    import busio
+    return busio.I2C(board.SCL, board.SDA)
+
+
+def scan_i2c():
+    i2c = open_i2c()
     if not i2c.try_lock():
         raise RuntimeError("I2C bus is busy; stop other tests and retry.")
     try:
@@ -47,9 +64,7 @@ def scan_i2c():
 
 def detect_aw9523():
     """Read chip ID at the four possible addresses without resetting any pins."""
-    import board
-
-    i2c = board.I2C()
+    i2c = open_i2c()
     if not i2c.try_lock():
         raise RuntimeError('I2C bus is busy; stop other hardware apps and retry.')
     try:
@@ -98,11 +113,9 @@ class AW9523B:
     def setup_pins(self, address=ADDRESS):
         """Initialize the board once. The driver resets all pins to inputs."""
         import adafruit_aw9523
-        import board
-
         if address == 'auto':
             address = auto_address()
-        self.expander = adafruit_aw9523.AW9523(board.I2C(), address=address)
+        self.expander = adafruit_aw9523.AW9523(open_i2c(), address=address)
 
     def get_pin(self, number):
         """Return a GPIO-style pin with switch_to_input/output and .value."""

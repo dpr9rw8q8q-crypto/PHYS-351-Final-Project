@@ -698,3 +698,6 @@ registers both edges before triggering, and closes only its own handle during
 cleanup. This requires `lgpio`, already a dependency of the Pi's `rpi-lgpio` setup;
 it is also listed explicitly in requirements-pi.txt. Demo uses an in-memory lgpio
 endpoint and never opens a real controller.
+
+
+AW9523 `AttributeError: module 'board' has no attribute 'I2C'`: the helper supports both `board.I2C()` and `busio.I2C(board.SCL, board.SDA)`. Update `components/drivers/AW9523B.py` on the Pi. If the imported module also lacks SCL/SDA, inspect it with `python3 -c "import board; print(board.__file__); print('SCL:', hasattr(board, 'SCL'), 'SDA:', hasattr(board, 'SDA'))"`. Rename a project-local `board.py` if it shadows Blinka, or correct the Python environment so `import board` comes from `adafruit-blinka`. Do not install the unrelated package named `board`. See [Adafruit's Blinka setup](https://learn.adafruit.com/circuitpython-on-raspberrypi-linux/installing-circuitpython-on-raspberry-pi).
