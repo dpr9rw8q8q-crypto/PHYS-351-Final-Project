@@ -20,8 +20,8 @@ RGB_BLUE_PIN = expander(3)
 BUTTON_PIN = expander(4)
 
 RGB_ACTIVE_HIGH = False  # False for direct common-anode cathodes; True for active-HIGH drivers.
-RGB_IDLE_COLOR = "yellow"
-RGB_PRESSED_COLOR = "cyan"
+RGB_IDLE_COLOR = "green"
+RGB_PRESSED_COLOR = "blue"
 RGB_POLL_INTERVAL = 0.01
 
 
