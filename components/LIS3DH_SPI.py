@@ -13,7 +13,7 @@ MOSI_PIN = 20
 MISO_PIN = 19
 CS_PIN = 23
 BAUDRATE = 100_000
-INTERVAL = 0.1
+INTERVAL = 0.5
 
 
 def validate_cs(cs):
@@ -77,6 +77,10 @@ class LIS3DH:
         if error is not None:
             raise error
 
+
+
+
+# Test
 
 def main(cs=CS_PIN, interval=INTERVAL):
     if not isfinite(interval) or interval <= 0:
