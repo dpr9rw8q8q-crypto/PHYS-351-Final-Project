@@ -24,5 +24,15 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
     assert.equal(vars['Level active'],false);
     assert.equal(vars['Progress message'],'Press the flashing RGB button');
     assert.equal(vars['Progress heading text'],'A little magic in the making');
+    const events=[];
+    const directVars={'Idle ready':true,'Menu ready':false,'Progress active':false};
+    state={...state,section:'complete',stage:'complete',busy:false,message:'Test complete',leveling:null};
+    const direct=vm.createContext({ENGINE:{variables:directVars},location:{search:'?website-test=1'},
+        requestRuntimeFrame:()=>{},setTimeout:()=>{},broadcastMessage:name=>events.push(name),
+        fetch:async()=>({ok:true,json:async()=>state})});
+    vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../JScratch/js/tea-order.js'),'utf8'),direct);
+    await flush();
+    assert(events.includes('Show test progress'));
+    assert.equal(directVars['Progress active'],true);
     console.log('Leveling bridge: live values, status, timing, and confirmation transition passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

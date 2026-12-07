@@ -58,9 +58,13 @@ class Settings:
     water_seconds: dict = field(default_factory=lambda: {"small": 4.0, "medium": 6.0, "large": 8.0})
     syrup_seconds: dict = field(default_factory=lambda: {"syrup1": 1.0, "syrup2": 1.0})
     stir_seconds: float = 3.0
-    stir_steps: int = 200
     dc_frequency: float = 100
     dc_duty: float = 50
+
+    # Conveyor travel and speed.
+    conveyor_steps: int = 200
+    conveyor_seconds: float = 3.0
+    conveyor_direction: str = "cw"
 
     # Customer detection and screen timing.
     customer_distance: float = 0.5
@@ -74,6 +78,7 @@ class Settings:
     water_color: str = "green"
     syrup1_color: str = "red"
     syrup2_color: str = "blue"
+    conveyor_color: str = "blue"
     stir_color: str = "blue"
     complete_color: str = "green"
 
@@ -106,8 +111,33 @@ def check_settings(settings):
                     settings.level_tolerance, settings.level_interval):
         if type(seconds) not in (int, float) or not isfinite(seconds) or seconds <= 0:
             raise ValueError("RGB flash, poll, and debounce times must be positive and finite.")
-    if type(settings.stir_steps) is not int or settings.stir_steps <= 0:
-        raise ValueError("Stir steps must be a positive integer.")
+    check_conveyor_settings(settings)
+
+
+def check_conveyor_settings(settings):
+    if type(settings.conveyor_steps) is not int or settings.conveyor_steps <= 0:
+        raise ValueError("Conveyor steps must be a positive integer.")
+    if not isfinite(settings.conveyor_seconds) or settings.conveyor_seconds <= 0:
+        raise ValueError("Conveyor seconds must be positive and finite.")
+    if settings.conveyor_direction not in ('cw', 'ccw'):
+        raise ValueError("Conveyor direction must be cw or ccw.")
+
+
+def move_cup(settings, *, rgb=None, progress=True):
+    """Move the conveyor a fixed number of steps, then release its driver."""
+    check_conveyor_settings(settings)
+    if rgb is not None:
+        rgb.show(settings.conveyor_color)
+    if progress:
+        # Reuse the existing motor artwork while showing a conveyor-specific label.
+        update_progress('stirring', 'Moving the cup on the conveyor…',
+                        duration=settings.conveyor_seconds, end_percent=99, section='progress')
+    with ComponentFeedback() as components:
+        motor = components.setup('Conveyor stepper', StepperMotor,
+                                 pins=settings.stepper_pins, sleep_pin=settings.stepper_sleep)
+        components.run('Conveyor stepper', motor.move, steps=settings.conveyor_steps,
+                       step_delay=settings.conveyor_seconds / settings.conveyor_steps,
+                       direction=settings.conveyor_direction)
 
 
 def calculate_recipe(settings, order):
@@ -159,14 +189,11 @@ class Drink:
         if self.progress:
             update_progress("stirring", "Stirring your drink…", self.elapsed / self.total * 100,
                             duration=self.settings.stir_seconds, end_percent=99, section="progress")
-        # Both motors are needed together, only for stirring.
+        # The DC motor stirs; the stepper is reserved for the separate conveyor move.
         with ComponentFeedback() as components:
             dc = components.setup("DC stirrer", DCMotor, pin=self.settings.dc_pin)
-            stepper = components.setup("Stepper stirrer", StepperMotor,
-                                       pins=self.settings.stepper_pins, sleep_pin=self.settings.stepper_sleep)
-            components.run("DC stirrer", dc.start, freq=self.settings.dc_frequency, dc=self.settings.dc_duty)
-            components.run("Stepper stirrer", stepper.move, steps=self.settings.stir_steps,
-                           step_delay=self.settings.stir_seconds / self.settings.stir_steps)
+            components.run("DC stirrer", dc.run, freq=self.settings.dc_frequency,
+                           dc=self.settings.dc_duty, duration=self.settings.stir_seconds)
 
 
 @contextmanager
@@ -236,10 +263,10 @@ class OrderLight:
 
 class Session:
     """Website lifetime, customer detection, and order retrieval."""
-    def __init__(self, settings):
+    def __init__(self, settings, *, rgb=None):
         self.settings = settings
         self.first_customer = True
-        self.rgb = OrderLight()
+        self.rgb = OrderLight() if rgb is None else rgb
         self.submitted_orders = Queue()
         self.stop_event = threading.Event()
         self.begin_pressed = threading.Event()

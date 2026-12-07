@@ -70,5 +70,10 @@ class Element {
     assert.equal(get('stop').disabled,false);
     run("update({running:false,prepared:true,status:'Stopped',acceleration:{x:0.012,y:-0.034,z:1.001}})");
     assert.equal(get('accel-reading-state').textContent,'Last reading · test stopped');
-    console.log('Calibration and SPI menu controls, including live X/Y/Z, passed.');
+    run("select('stepper')");await flush();
+    run("openKeys('steps',false); value='2400'");get('key-done').onclick();await flush();
+    assert.equal(requests.at(-1).data.steps,2400);
+    assert.equal(requests.at(-1).data.seconds,defaults.stepper.seconds);
+    assert(get('settings').innerHTML.includes('Steps set conveyor travel'));
+    console.log('Calibration, conveyor timing, and live SPI menu controls passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

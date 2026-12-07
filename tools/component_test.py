@@ -1,6 +1,7 @@
 """Touchscreen component tester. Outputs stay inactive in settings; Run activates the component."""
 import json
 import re
+import time
 from importlib import import_module
 from pathlib import Path
 import signal
@@ -25,7 +26,7 @@ COMPONENT_MODULES = {
     'valve': 'components.servo_motor', 'dc': 'components.DC_motor',
     'stepper': 'components.stepper_motor', 'distance': 'components.HCSR04',
     'rgb': 'components.RGB', 'acceleration': 'components.LIS3DH_SPI',
-    'io': 'components.pins', 'valves': 'valve_test',
+    'io': 'components.pins', 'valves': 'tests.valve_test',
 }
 MAIN_OPTIONS = {
     'valve': {'duration': 'seconds'},
@@ -40,15 +41,15 @@ MAIN_OPTIONS = {
 
 def component_defaults():
     """Build menu settings from the same constants as standalone components."""
-    from components import RGB, DC_motor, HCSR04, servo_motor, stepper_motor
+    from components import RGB, DC_motor, servo_motor
     from components.LIS3DH_SPI import CS_PIN
     from main import SETTINGS
 
     assignments = {
         'valve': {'pin': servo_motor.SOLENOID_PIN},
         'dc': {'pin': DC_motor.DC_PWM_PIN},
-        'stepper': dict(zip(PIN_FIELDS['stepper'], (*stepper_motor.STEPPER_PINS, stepper_motor.STEPPER_SLEEP_PIN))),
-        'distance': {'trig': HCSR04.HCSR04_TRIG_PIN, 'echo': HCSR04.HCSR04_ECHO_PIN},
+        'stepper': dict(zip(PIN_FIELDS['stepper'], (*SETTINGS.stepper_pins, SETTINGS.stepper_sleep))),
+        'distance': {'trig': SETTINGS.sensor_trig, 'echo': SETTINGS.sensor_echo},
         'rgb': {'red': RGB.RGB_RED_PIN, 'green': RGB.RGB_GREEN_PIN,
                 'blue': RGB.RGB_BLUE_PIN, 'button': RGB.BUTTON_PIN},
         'acceleration': {'cs': CS_PIN},
@@ -67,6 +68,8 @@ def component_defaults():
                               pressed_color=RGB.RGB_PRESSED_COLOR, direction='cw', mode='pulse',
                               button=kind=='rgb', active_high=RGB.RGB_ACTIVE_HIGH if kind=='rgb' else True,
                               pins=pins)
+    defaults['stepper'].update(seconds=SETTINGS.conveyor_seconds, steps=SETTINGS.conveyor_steps,
+                               direction=SETTINGS.conveyor_direction)
     defaults['valves'].update(water_seconds=SETTINGS.water_seconds['small'],
                               syrup1_seconds=SETTINGS.syrup_seconds['syrup1'],
                               syrup2_seconds=SETTINGS.syrup_seconds['syrup2'],
@@ -116,7 +119,7 @@ def validate(data, *, preparing=False):
     check_pin_assignments(**{name:pin_assignment(item) for name,item in result['pins'].items()})
     result['duty'] = number('duty',0,100,50)
     result['frequency'] = number('frequency',1,1000,100)
-    result['steps'] = number('steps',1,1000,200,True)
+    result['steps'] = number('steps',1,100000,200,True)
     if not preparing and kind=='dc' and result['pins']['pin']['type']=='expander' and result['duty'] not in (0,100):
         raise ValueError('Expander DC control supports 0% or 100%; use GPIO for PWM.')
     if kind=='valves':
@@ -185,7 +188,10 @@ def run_test(data):
     kwargs.update({argument: data[field] for argument, field in MAIN_OPTIONS[kind].items()})
     module = import_module(COMPONENT_MODULES[kind])
     print(f'Running {module.__name__}.main with selected settings:', kwargs, flush=True)
+    started = time.monotonic()
     module.main(**kwargs)
+    if kind == 'stepper':
+        print(f"Conveyor elapsed: {time.monotonic()-started:.2f} s, including driver overhead.", flush=True)
     print('Component main() ended; cleanup completed.', flush=True)
 
 

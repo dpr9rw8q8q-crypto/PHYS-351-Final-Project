@@ -27,15 +27,18 @@ Every complete drink includes water.
 DC MOTOR DRIVER PWM:
 GPIO4 (physical 7). External motor supply and suitable driver required.
 
-DRV8833 STEPPER DRIVER:
+DRV8833 CONVEYOR STEPPER DRIVER:
 AIN1 -> expander 10, AIN2 -> 11, BIN1 -> 12, BIN2 -> 13.
 Sleep -> expander 14. Motor coils go to the driver outputs.
 Use a supply/current within the actual board and motor ratings.
 Expander I2C transfers add overhead to step timing.
+Conveyor runs after dispensing and before the DC motor stirs.
+Edit conveyor_steps, conveyor_seconds, conveyor_direction in main.py.
+Tune with Comp Test -> Stepper / conveyor or python3 tests/conveyor_test.py.
 
 HC-SR04 (moved from GPIO20/21):
 VCC -> 5 V; GND -> shared ground.
-TRIG -> GPIO22 (physical 15).
+TRIG -> GPIO26 (physical 37); piscreen reserves GPIO22.
 ECHO -> GPIO27 (physical 13), THROUGH 5 V-to-3.3 V divider/level shifter.
 Never connect 5 V echo directly to a Pi input.
 
@@ -61,11 +64,13 @@ Access covered pins using a breakout/stacking header.
 GPIO19/20/21 are on physical pins 35/38/40, outside the 26-pin screen header.
 Screen SPI0 pins stay separate from accelerometer SPI1.
 
-All component defaults and main.py match these assignments.
+main.py, the website tester, and Comp Test use these assignments.
+The unchanged HCSR04 standalone default may differ: pass --trig 26 --echo 27.
 RGB/button is used throughout the drink loop; the final on-screen Prepare action
 first checks live leveling using LIS3DH SPI1, then waits for a fresh physical
 button press. Level target (0,0,+1) g, tolerance ±0.15 g; minimum display 3 s.
 Use rpi-lgpio on Pi 5; keep only one hardware app/test running at a time.
 Main settings: main.py. Helpers: main_backend.py.
-Calibration: Comp Test -> Valve calibration, or python3 valve_test.py.
+Website tester: python3 tests/website_test.py (independent stages, RGB disabled).
+Calibration: Comp Test -> Valve calibration, or python3 tests/valve_test.py.
 Calibrated durations must be copied into main.py; the test does not rewrite it.

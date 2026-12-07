@@ -99,15 +99,17 @@ class OrderRGBTests(unittest.TestCase):
             self.assertEqual(received_settings.dc_duty,35)
             yield drink
         with patch.object(main, 'SETTINGS', settings), patch.object(main, 'Session') as cls, \
-             patch.object(main, 'prepare_drink', side_effect=prepare):
+             patch.object(main, 'prepare_drink', side_effect=prepare), \
+             patch.object(main, 'move_cup', side_effect=lambda *args, **kwargs: events.append('conveyor')) as conveyor:
             cls.return_value.__enter__.return_value = session
             cls.return_value.__exit__.return_value = False
             with self.assertRaises(KeyboardInterrupt): main.main()
         session.wait_for_level.assert_called_once_with(settings)
+        conveyor.assert_called_once_with(settings, rgb=session.rgb)
         session.start_website.assert_called_once_with(settings)
         session.setup_rgb.assert_called_once_with(settings)
         session.wait_for_prepare_press.assert_called_once_with(settings)
-        self.assertEqual(events, ['leveled','confirmed','water','syrup1','syrup2','stir'])
+        self.assertEqual(events, ['leveled','confirmed','water','syrup1','syrup2','conveyor','stir'])
         session.wait_for_customer.assert_called_once_with(settings)
         session.wait_for_begin.assert_called_once_with(settings)
         session.wait_for_order.assert_called_once_with(settings)
@@ -122,7 +124,7 @@ class OrderRGBTests(unittest.TestCase):
         valve.run.side_effect = lambda **kwargs: events.append(('run', 'valve'))
         valve.close.side_effect = lambda: events.append(('close', 'valve'))
         dc, stepper = Mock(), Mock()
-        dc.start.side_effect = lambda **kwargs: events.append(('run', 'DC stirrer'))
+        dc.run.side_effect = lambda **kwargs: events.append(('run', 'DC stirrer'))
         stepper.move.side_effect = lambda **kwargs: events.append(('run', 'Stepper stirrer'))
         dc.close.side_effect = lambda: events.append(('close', 'DC stirrer'))
         stepper.close.side_effect = lambda: events.append(('close', 'Stepper stirrer'))
@@ -138,7 +140,7 @@ class OrderRGBTests(unittest.TestCase):
             ('color', main.SETTINGS.water_color), ('setup', 'valve'), ('run', 'valve'), ('close', 'valve'),
             ('color', main.SETTINGS.syrup2_color), ('setup', 'valve'), ('run', 'valve'), ('close', 'valve'),
             ('color', main.SETTINGS.stir_color), ('run', 'DC stirrer'),
-            ('run', 'Stepper stirrer'), ('close', 'Stepper stirrer'), ('close', 'DC stirrer'),
+            ('close', 'DC stirrer'),
         ])
 
     def test_rgb_pin_conflicts_rejected_before_hardware(self):

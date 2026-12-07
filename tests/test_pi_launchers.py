@@ -33,7 +33,9 @@ def fake_project(folder):
     (folder/'JScratch/canvas.html').write_text('test')
     (folder/'main.py').write_text('')
     (folder/'website.py').write_text('')
-    (folder/'demo.py').write_text('')
+    (folder/'tests').mkdir()
+    (folder/'tests/demo.py').write_text('')
+    (folder/'tests/website_test.py').write_text('')
     (folder/'tools').mkdir()
     (folder/'tools/component_test.py').write_text('')
     (folder/'tools/app_menu.py').write_text('')
@@ -43,7 +45,7 @@ def fake_project(folder):
 
 class LauncherTests(unittest.TestCase):
     def test_shortcuts_find_project_and_choose_correct_script(self):
-        for desktop, target in [('Run Tea Maker.desktop','main.py'),('Run Website Only.desktop','website.py'),('Run Demo.desktop','demo.py'),('comp test.desktop','tools/component_test.py'),('Comp Tools.desktop','tools/component_test.py'),('00 All Apps.desktop','tools/app_menu.py'),('Open Error Logs.desktop','tools/log_viewer.py')]:
+        for desktop, target in [('Run Tea Maker.desktop','main.py'),('Run Website Only.desktop','website.py'),('Run Demo.desktop','tests/demo.py'),('Website Test.desktop','tests/website_test.py'),('comp test.desktop','tools/component_test.py'),('Comp Tools.desktop','tools/component_test.py'),('00 All Apps.desktop','tools/app_menu.py'),('Open Error Logs.desktop','tools/log_viewer.py')]:
             config, command = desktop_command(ROOT/'shortcuts'/desktop)
             self.assertEqual(config['Desktop Entry']['Terminal'],'false')
             self.assertEqual(command[-1],target)
@@ -113,7 +115,7 @@ class LauncherTests(unittest.TestCase):
                  patch.object(launcher.sys, 'argv', ['pi_launcher.py', 'demo.py']), \
                  patch.object(launcher.subprocess, 'Popen', return_value=process) as popen:
                 self.assertEqual(launcher.main(), 0)
-            self.assertEqual(popen.call_args.args[0][-1], str(project.resolve()/'demo.py'))
+            self.assertEqual(popen.call_args.args[0][-1], str(project.resolve()/'tests/demo.py'))
             self.assertTrue((home/'.cache/bob-omb-tea/demo.log').is_file())
 
     def test_helper_launches_with_project_directory_and_log_without_terminal(self):

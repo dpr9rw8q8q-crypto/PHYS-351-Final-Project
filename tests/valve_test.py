@@ -1,4 +1,11 @@
 """Manual valve calibration. Also called by Comp Test → Valve calibration."""
+# Support both python3 tests/valve_test.py and python3 -m tests.valve_test.
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
 from dataclasses import replace
 from main import SETTINGS
 from main_backend import calculate_recipe, prepare_drink

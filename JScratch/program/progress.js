@@ -1,5 +1,11 @@
 // Progress variables are updated by main.py through /api/progress.
 // Code written with assistance from OpenAI ChatGPT (Codex).
+// The section tester can enter progress directly, without a drink-selection menu.
+whenBroadcast("Show test progress",
+    stopScripts("Welcome scene"), stopScripts("Intro snow"), stopScripts("Sleigh wobble"),
+    deleteAllSprites(), setVar("Intro playing", false), setVar("Resume progress", false),
+    setVar("Menu ready", true), broadcast("Show progress"),
+);
 whenBroadcast("Show progress",
     stopScripts("Input"), stopScripts("Control feedback"), callFunction("Hide controls"),
     uiBox("Progress backdrop", 0, 0, 480, 320, "#0e2b27"),

@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from main import SETTINGS
 from main_backend import calculate_recipe, check_settings, prepare_drink
 from tools.demo_hardware import DemoExpander
-import valve_test
+from tests import valve_test
 
 
 class RecipeTests(unittest.TestCase):

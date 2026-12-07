@@ -148,7 +148,7 @@ class DistanceTests(unittest.TestCase):
         backend.gpiochip_close.assert_called_once_with(10)
 
     def test_demo_still_uses_the_driver_without_real_gpio(self):
-        import demo
+        from tests import demo
         def controller():
             sensor=module.HCSR04()
             try:

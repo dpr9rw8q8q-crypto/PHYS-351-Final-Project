@@ -10,14 +10,13 @@ The main sequence is inside `def main()`. Supporting calculations and hardware h
 final/
 ├── main.py                 # Real hardware order sequence
 ├── main_backend.py         # Calculations, setup, website lifecycle, cleanup
-├── valve_test.py           # Manual valve calibration, shared with Comp Test
-├── demo.py                 # Run main.py with simulated GPIO
 ├── website.py              # Shared local website server
 ├── components/             # Sensor, valve, motor, RGB, and GPIO modules
 │   └── drivers/            # AW9523B and LIS3DH low-level drivers
 ├── tools/                  # Desktop launcher and GPIO report utility
 ├── shortcuts/              # Copy these .desktop files to the Pi desktop
-├── tests/                  # Automated checks
+├── tests/                  # Demo, valve calibration, website tester, automated checks
+├── docs/                   # Pin Connections.txt and circuit reference images
 └── JScratch/               # Interface, animation, and results.txt
 ```
 
@@ -32,7 +31,48 @@ python3 tools/gpio_report.py --help
 
 The sensor, valve, motor, and RGB tests operate real hardware. The RGB test runs until Ctrl+C.
 
-After updating the Pi repository, replace the old desktop shortcuts with the files from `shortcuts/`; they now locate `tools/pi_launcher.py`. Keep the complete folder structure together. The three entry-point commands (`main.py`, `demo.py`, and `website.py`) are unchanged.
+After updating the Pi repository, replace the old desktop shortcuts with the files from `shortcuts/`; they now locate `tools/pi_launcher.py`. Keep the complete folder structure together. `main.py` and `website.py` remain at the root; the demo and manual valve test now live in `tests/`. Old Demo desktop shortcuts are redirected by the launcher.
+
+## Independent website hardware tester
+
+Open **All Apps → Website Test**, use `shortcuts/Website Test.desktop`, or run:
+
+```sh
+python3 tests/website_test.py
+```
+
+Choose one section and press **Run Test**:
+
+| Test | What runs | Where it ends |
+| --- | --- | --- |
+| Beginning / ultrasonic | Real HC-SR04, idle screen and recognition | Intro after customer detection |
+| Accelerometer | Real SPI1 LIS3DH with the live leveling screen | First in-range reading after the 3-second display time |
+| Making | Water, selected syrup, then the DC stirring motor | Completion screen after hardware cleanup |
+| Conveyor | Stepper cup movement only | Completion screen after the motor is released |
+
+RGB is disabled for all four. Sensor tests never start valves/motors; making
+skips both sensors, the conveyor, and physical button confirmation. The conveyor
+test runs only the stepper. Drink, cup size, and
+sweetness can be selected for making. Pin assignments and durations come from
+`main.py`. Each test ends without starting the next component. The website stays
+open on that stage's result; **Back** returns to the test selector. On-screen
+Begin/Order actions are blocked in this tester to prevent chaining stages.
+
+**Stop** sends Ctrl+C to the isolated worker and waits for cleanup. **Details**
+shows its errors. Closing the tester stops the worker too. The display uses the
+actual JScratch canvas; tests reuse `main_backend.py` rather than duplicate the
+hardware logic. Close other hardware apps before starting this tester.
+
+The approved ultrasonic TRIG assignment is now **GPIO26, physical pin 37**;
+move the wire from GPIO22, which the `piscreen` overlay reserves. ECHO stays
+GPIO27 (physical pin 13). Comp Test and the website tester use these `main.py`
+settings. The unchanged standalone component can be run with explicit pins:
+`python3 components/HCSR04.py --trig 26 --echo 27`.
+
+The root keeps the application entry points: `main.py`, `main_backend.py`, and
+`website.py`. Test apps are in `tests/`; launchers/helpers are in `tools/`;
+wiring notes and reference images are in `docs/`. Keep the whole tree together
+when copying the project to the Pi. Copy the updated shortcuts to its desktop.
 
 ## Start the program
 
@@ -47,10 +87,10 @@ python3 main.py
 For the complete animated demo on a Mac or Pi, run the separate script:
 
 ```bash
-python3 demo.py
+python3 tests/demo.py
 ```
 
-`demo.py` calls `main.main()` directly and runs the same order sequence and component drivers. It replaces GPIO/I2C endpoints and supplies simulated distance readings, so it never operates real hardware. Settings come from `main.py`; calculations, progress, and cleanup come from `main_backend.py`. Progress is labeled **DEMO**, and completion says that no drink was dispensed. `main.py` keeps one sequential `def main()` with imports at the top. `demo.py` is only a small launcher for that function.
+`tests/demo.py` calls `main.main()` directly and runs the same order sequence and component drivers. It replaces GPIO/I2C endpoints and supplies simulated distance readings, so it never operates real hardware. Settings come from `main.py`; calculations, progress, and cleanup come from `main_backend.py`. Progress is labeled **DEMO**, and completion says that no drink was dispensed. `main.py` keeps one sequential `def main()` with imports at the top. `tests/demo.py` is only a small launcher for that function.
 
 The website opens this same page on Mac and Pi:
 
@@ -89,7 +129,9 @@ Flash RGB faster and wait for physical button press
         |
 Dispense water and the selected syrup amount
         |
-Stir the drink
+Move the cup on the conveyor
+        |
+Stir with the DC motor
         |
 Show Order complete
         |
@@ -115,20 +157,21 @@ with prepare_drink(SETTINGS, recipe, rgb=machine.rgb) as drink:
     drink.dispense("water")
     drink.dispense("syrup1")
     drink.dispense("syrup2")
+    move_cup(SETTINGS, rgb=machine.rgb)
     drink.stir()
 ```
 
 The sequence is: set up RGB → start website → detect customer → wait for Begin
 Order → receive the selected drink → check leveling → wait for the physical RGB button → dispense
-water and selected syrup → stir → show completion → repeat.
+water and selected syrup → move cup on conveyor → DC stir → show completion → repeat.
 
 `main_backend.py` handles calculations, website threading, customer detection,
 progress, hardware setup, and cleanup. Dispense/stir helpers apply the configured
 RGB color when a step runs and skip unused syrup automatically. Calibration
 uses the same operations without claiming the RGB. Each nonzero valve step sets
 up its valve, runs it, and closes it before the next step. Unused syrups are never
-set up. The two stirring motors are set up together only for stirring, then both
-are closed. Zero-duration steps do not claim hardware. The ultrasonic sensor is
+set up. The DC motor is set up only for stirring. The stepper is used separately to move
+the cup after dispensing and before stirring. Each motor is closed after its step. Zero-duration steps do not claim hardware. The ultrasonic sensor is
 open only during customer detection; RGB remains available throughout the flow.
 Partially initialized hardware is also cleaned up after Stop, Ctrl+C, or a fault.
 Failures stop the machine and preserve the original error if cleanup also fails.
@@ -217,6 +260,38 @@ using the component's existing printed readings. Details retains the full log.
 Stop sends SIGINT, so the component's own cleanup closes CS and SPI. There is no
 second hardware-reading loop in Comp Test. `components/` is unchanged.
 
+## Conveyor movement and timing
+
+The stepper moves the cup **after dispensing and before stirring**. It no longer
+runs alongside the DC stirrer. `main.py` calls `move_cup(SETTINGS, rgb=machine.rgb)`;
+`main_backend.py` opens the stepper only for that movement and then releases all
+coil outputs and the sleep pin, including on Stop/Ctrl+C or a failure.
+
+```python
+conveyor_steps=200,
+conveyor_seconds=3.0,
+conveyor_direction="cw",  # cw or ccw
+```
+
+Steps set the amount of travel. Seconds divided by steps sets the requested
+delay per step; I2C/driver overhead adds to actual elapsed time. Keep the step
+count fixed when finding a suitable speed; increase/decrease steps to change
+travel distance. The physical travel per step depends on the motor, gearing,
+and belt/pulley dimensions. No position sensor or automatic homing is implied.
+
+Use **Comp Test → Stepper / conveyor** to edit travel steps (1–100000), test
+seconds (0.1–99), direction, and GPIO/expander assignments. It runs the real
+`components.stepper_motor.main(...)`. **Details** reports actual elapsed time,
+including overhead; **Stop** interrupts movement and releases the motor. Copy
+the chosen settings into `main.py`. **Website Test → Conveyor stepper** uses
+those settings to test the conveyor alone with the website display, RGB off.
+
+For a terminal test, edit the settings in `tests/conveyor_test.py` and run:
+
+```sh
+python3 tests/conveyor_test.py
+```
+
 ## Manual valve calibration
 
 Open **All Apps → Comp Test → Valve calibration**. Select the three driver pins,
@@ -231,7 +306,7 @@ stay LOW while the settings menu is open and after the test. Timing edits stay
 in the test session; copy the calibrated values into `main.py` when satisfied.
 
 For terminal testing, edit the clearly labeled settings at the top of
-`valve_test.py`, then run `python3 valve_test.py`. It uses the same recipe and
+`tests/valve_test.py`, then run `python3 tests/valve_test.py`. It uses the same recipe and
 valve methods as the main program. Ctrl+C closes the valves.
 
 ## Updated connections
@@ -247,7 +322,7 @@ Use BCM numbers in code; physical header positions are listed separately.
 | DRV8833 AIN1/AIN2/BIN1/BIN2 | expander 10/11/12/13 | — |
 | DRV8833 sleep | expander 14 | — |
 | DC driver PWM | GPIO4 | 7 |
-| HC-SR04 trigger / echo | GPIO22 / GPIO27 | 15 / 13 |
+| HC-SR04 trigger / echo | GPIO26 / GPIO27 | 37 / 13 |
 | LIS3DH SCK / SCL | GPIO21 | 40 |
 | LIS3DH SDI / SDA / MOSI | GPIO20 | 38 |
 | LIS3DH SDO / MISO | GPIO19 | 35 |
@@ -295,7 +370,7 @@ and [Raspberry Pi overlay options](https://github.com/raspberrypi/firmware/blob/
 
 **Why does the screen stay idle?**
 
-On the Pi, check whether the sensor is returning valid readings. After the first drink, a reading greater than 0.65 meters is required before another approach can trigger the intro. In `demo.py`, arrival is simulated after the idle pause.
+On the Pi, check whether the sensor is returning valid readings. After the first drink, a reading greater than 0.65 meters is required before another approach can trigger the intro. In `tests/demo.py`, arrival is simulated after the idle pause.
 
 **Why does pressing Begin Order matter?**
 
@@ -303,11 +378,11 @@ It signals the main loop that the customer is ready. The code waits for this sig
 
 **Why does a valve not open?**
 
-First check its duration. The unselected syrup and 0% sugar are intentionally skipped. Check which script you launched: `demo.py` never operates hardware. Hardware mode still requires the correct expander address, channels, drivers, and connections.
+First check its duration. The unselected syrup and 0% sugar are intentionally skipped. Check which script you launched: `tests/demo.py` never operates hardware. Hardware mode still requires the correct expander address, channels, drivers, and connections.
 
 **Why does the progress bar move without hardware on my Mac?**
 
-`demo.py` runs main.py and its component drivers on either Mac or Pi using simulated GPIO/I2C. The screen updates follow the same order sequence without activating physical components.
+`tests/demo.py` runs main.py and its component drivers on either Mac or Pi using simulated GPIO/I2C. The screen updates follow the same order sequence without activating physical components.
 
 **Why does a second copy of the program fail to start?**
 
@@ -366,12 +441,12 @@ Open `main.log` for the tea-maker shortcut's errors, `website.log` for the websi
 
 `main.py` runs the hardware sequence in order, with the website on a separate thread to keep it responsive. It always stops and raises the first hardware error, attempts cleanup, and closes its browser. No `--strict` setting is needed. Demo flags and automatic fallback have been removed from `main.py`. Successful website requests are omitted from the log; HTTP errors are still logged.
 
-`GPIO busy` during sensor setup means a requested GPIO could not be claimed. With the current settings, the trigger is BCM22 and the echo is BCM27. The error now names the exact BCM GPIO and input/output mode. Close other hardware programs and tests, and run `gpioinfo` on the Pi to inspect claimed lines and their consumers. If a touchscreen or other enabled kernel driver uses the pin, choose a genuinely unused GPIO and change both the wiring and the corresponding setting. Do not forcibly release a pin belonging to another device.
+`GPIO busy` during sensor setup means a requested GPIO could not be claimed. With the current settings, the trigger is BCM26 and the echo is BCM27. The error now names the exact BCM GPIO and input/output mode. Close other hardware programs and tests, and run `gpioinfo` on the Pi to inspect claimed lines and their consumers. If a touchscreen or other enabled kernel driver uses the pin, choose a genuinely unused GPIO and change both the wiring and the corresponding setting. Do not forcibly release a pin belonging to another device.
 
 
 ### Separate demo desktop shortcut
 
-Copy `shortcuts/Run Demo.desktop` to the Pi desktop and allow launching if prompted. Keep `demo.py` and `tools/pi_launcher.py` in the repository. The shortcut finds the repository in the same home/Documents locations as the other shortcuts and starts the full simulated order cycle without a terminal. It writes errors to `~/.cache/bob-omb-tea/demo.log`.
+Copy `shortcuts/Run Demo.desktop` to the Pi desktop and allow launching if prompted. Keep `tests/demo.py` and `tools/pi_launcher.py` in the repository. The shortcut finds the repository in the same home/Documents locations as the other shortcuts and starts the full simulated order cycle without a terminal. It writes errors to `~/.cache/bob-omb-tea/demo.log`.
 
 Use `shortcuts/Run Tea Maker.desktop` for real hardware, `shortcuts/Run Demo.desktop` for simulation, and `shortcuts/Run Website Only.desktop` for the website by itself. Close one before opening another; they share the same port and launcher lock. The × button stops either full program and the website-only script.
 
@@ -387,9 +462,9 @@ with ComponentFeedback() as components:
 # The valve is closed here, including if setup/run raised an error.
 ```
 
-Routine setup/start/finished/closed messages are omitted. The log retains errors such as `Water valve setup failed: ...` or `Stepper stirrer operation failed: ...`. The sensor has its own named `try/except` in `main_backend.py`. Errors retain their original traceback, stop preparation, and attempt cleanup of every active component in that step. Cleanup errors also prevent reporting an order as complete.
+Routine setup/start/finished/closed messages are omitted. The log retains errors such as `Water valve setup failed: ...` or `Conveyor stepper operation failed: ...`. The sensor has its own named `try/except` in `main_backend.py`. Errors retain their original traceback, stop preparation, and attempt cleanup of every active component in that step. Cleanup errors also prevent reporting an order as complete.
 
-`demo.py` uses Python's standard-library `unittest.mock.patch` only to replace hardware endpoints and sensor readings. It then calls the real `main.main()`. Edit timings and order behavior in `main.py` once; demo runs those changes automatically. The real valve, motor, sensor setup, and cleanup code are exercised. Demo cannot prove wiring, available GPIO ownership, flow rate, or motor movement.
+`tests/demo.py` uses Python's standard-library `unittest.mock.patch` only to replace hardware endpoints and sensor readings. It then calls the real `main.main()`. Edit timings and order behavior in `main.py` once; demo runs those changes automatically. The real valve, motor, sensor setup, and cleanup code are exercised. Demo cannot prove wiring, available GPIO ownership, flow rate, or motor movement.
 
 Hardware mode keeps the existing Pi modules: `RPi.GPIO` for native GPIO/PWM, and `board`/`adafruit_aw9523` for the expander. No new third-party runtime dependency was added. The helpers use the Python standard library, which also runs on Raspberry Pi OS.
 
@@ -466,7 +541,7 @@ The launcher now prefers an interpreter providing the lgpio-backed `RPi.GPIO` mo
 
 ### Physical items that code cannot establish
 
-The current main sequence uses HC-SR04, three valves, the DC motor, and the four-input stepper driver. RGB/button now provides the live order indication and physical start confirmation. LIS3DH supplies the leveling check before physical start confirmation. MCP3008 has no driver in this project. Existing circuit images may show older pin assignments; use the current constants and updated `Pin Connections.txt`.
+The current main sequence uses HC-SR04, three valves, the DC motor, and the four-input stepper driver. RGB/button now provides the live order indication and physical start confirmation. LIS3DH supplies the leveling check before physical start confirmation. MCP3008 has no driver in this project. Existing circuit images may show older pin assignments; use the current constants and updated `docs/Pin Connections.txt`.
 
 For a DRV8833, the four-input stepping pattern matches its interface; it will not work unchanged with a STEP/DIR board. The [Adafruit DRV8833 board](https://learn.adafruit.com/adafruit-drv8833-dc-stepper-motor-driver-breakout-board/pinouts) has a 2.7–10.8 V motor supply range. Check motor winding current and current-limit configuration.
 
@@ -481,18 +556,18 @@ The supplied PCB photo shows a blue 3.5inch RPi Display marked 480×320 and XPT2
 
 With the present main.py, physical 3/5 are already the shared I2C bus, and physical 7/13/15 are already used by the stepper or sensor. The remaining candidates are physical **8 (BCM14), 10 (BCM15), 12 (BCM18), and 16 (BCM23)**, provided the actual display matches that interface and no other peripheral/overlay claims them. UART functionality on BCM14/15 must not be active when they are used as ordinary GPIO. Access to physically covered pins requires an appropriate breakout or stacking header.
 
-Do not confuse physical pin 16 (BCM23) with `SENSOR_TRIG_PIN = 16`, which means BCM16 / physical pin 36. The full conditional list is saved in `Pin Connections.txt`.
+Do not confuse physical pin 16 (BCM23) with `SENSOR_TRIG_PIN = 16`, which means BCM16 / physical pin 36. The full conditional list is saved in `docs/Pin Connections.txt`.
 
 Native digital I/O tests now explicitly set the inactive output level before cleanup. RGB shutdown passes its configured inactive polarity, including active-low expander channels. These paths have dedicated regression checks in addition to the existing shared-main/demo and component tests.
 
 
 ### All apps on the small Pi screen — no folder scrolling
 
-Open `shortcuts/00 All Apps.desktop` (shown as **00 All Apps**). This opens a fullscreen six-button menu sized for 480×320: **Tea Maker**, **Demo**, **Comp Test**, **Website Only**, **Error Logs**, and **GPIO Report**. All six fit without scrolling. The menu closes before opening your choice. Reopen **00 All Apps** to choose something else. Close a running hardware app before starting another.
+Open `shortcuts/00 All Apps.desktop` (shown as **00 All Apps**). This opens a fullscreen seven-button menu sized for 480×320: **Tea Maker**, **Demo**, **Comp Test**, **Website Test**, **Website Only**, **Error Logs**, and **GPIO Report**. All seven fit without scrolling. The menu closes before opening your choice. Reopen **00 All Apps** to choose something else. Close a running hardware app before starting another.
 
 Move/copy the entire `shortcuts/` folder to the Pi desktop if desired, but leave `tools/` inside the project. Refresh the desktop shortcuts from this updated folder. The 00 prefix places the menu first when the file manager sorts by name, so you only need to reach that one icon. Allow launching / make executable with the file manager if prompted.
 
-Comp Test now explicitly requests a headerless Chromium app window using its own browser profile, separate from the ordering website. On the Pi it also uses kiosk mode and the same touchscreen targeting as website.py. On Mac it requests a maximized app window. Ordinary website.py/main.py/demo.py browser launch behavior is unchanged.
+Comp Test now explicitly requests a headerless Chromium app window using its own browser profile, separate from the ordering website. On the Pi it also uses kiosk mode and the same touchscreen targeting as website.py. On Mac it requests a maximized app window. Ordinary website.py/main.py/tests/demo.py browser launch behavior is unchanged.
 
 Comp Test settings and results also have **↑ / ↓** buttons for mouse/touch scrolling without a wheel. The component-choice menu is condensed to fit the small screen. App-menu diagnostics use the same Pi-targeted browser viewer; no terminal window is opened.
 
@@ -561,7 +636,7 @@ sensor pins. From the project folder, run the wiring configuration you use:
 python3 components/HCSR04.py --trig 17 --echo 27
 
 # Current main.py wiring:
-python3 components/HCSR04.py --trig 22 --echo 27
+python3 components/HCSR04.py --trig 26 --echo 27
 ```
 
 Numbers are BCM GPIO numbers, not header positions. Without arguments the test

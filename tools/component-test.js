@@ -4,14 +4,14 @@ const catalog = {
     valve:{title:'Solenoid valve',sub:'One valve · timed opening'},
     valves:{title:'Valve calibration',sub:'Water + syrup · cup size · sweetness'},
     dc:{title:'DC motor',sub:'PWM speed and timed run'},
-    stepper:{title:'Stepper motor',sub:'Four coils + sleep'},
+    stepper:{title:'Stepper / conveyor',sub:'Travel steps · timing · direction'},
     distance:{title:'Ultrasonic sensor',sub:'HC-SR04 live distance'},
     rgb:{title:'RGB light / button',sub:'Color + switch input'},
     acceleration:{title:'Accelerometer',sub:'LIS3DH live X / Y / Z'},
     io:{title:'GPIO / AW9523',sub:'Digital output or input'}
 };
 const defaults=window.componentTestDefaults;
-const labels={water:'Water valve',syrup1:'Syrup 1 valve',syrup2:'Syrup 2 valve',cs:'SPI chip select',water_seconds:'Selected cup: water seconds',syrup1_seconds:'Syrup 1 seconds at 100%',syrup2_seconds:'Syrup 2 seconds at 100%',pin:'Control pin',a1:'Coil A1',a2:'Coil A2',b1:'Coil B1',b2:'Coil B2',sleep:'Sleep / enable',trig:'Trigger',echo:'Echo',red:'Red',green:'Green',blue:'Blue',button:'Button',seconds:'Test seconds (0.1–99)',duty:'Duty % (0–100)',frequency:'PWM Hz (1–1000)',steps:'Steps (1–1000)'};
+const labels={water:'Water valve',syrup1:'Syrup 1 valve',syrup2:'Syrup 2 valve',cs:'SPI chip select',water_seconds:'Selected cup: water seconds',syrup1_seconds:'Syrup 1 seconds at 100%',syrup2_seconds:'Syrup 2 seconds at 100%',pin:'Control pin',a1:'Coil A1',a2:'Coil A2',b1:'Coil B1',b2:'Coil B2',sleep:'Sleep / enable',trig:'Trigger',echo:'Echo',red:'Red',green:'Green',blue:'Blue',button:'Button',seconds:'Test seconds (0.1–99)',duty:'Duty % (0–100)',frequency:'PWM Hz (1–1000)',steps:'Travel steps (1–100000)'};
 let choice=null, config={}, running=false, pending=false, latest='', edit=null, value='', fresh=true, uiError=false, prepared=false, requestVersion=0;
 function escapeText(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 for(const [key,item] of Object.entries(catalog)){
@@ -58,7 +58,7 @@ function render(){
     }
     if(choice==='stepper')html+=numeric('steps',config.steps);
     html+='</div>';
-    if(choice==='stepper')html+=options('direction',[['cw','Clockwise'],['ccw','Counterclockwise']]);
+    if(choice==='stepper')html+=options('direction',[['cw','Clockwise'],['ccw','Counterclockwise']])+'<p class="note">Steps set conveyor travel. Seconds / steps sets the delay per step; expander communication adds overhead. Keep steps fixed while tuning speed, or increase steps for more travel. Copy the final values into main.py conveyor_steps, conveyor_seconds, and conveyor_direction. Stop releases the coils and sleep pin.</p>';
     if(choice==='rgb'){
         html+='<div class="color-boxes">'+colorBox('color','Idle color','When the button is released')+colorBox('pressed_color','Pressed color','While the button is held')+'</div>';
         html+='<p class="note">Runs until Stop. Releasing the button restores the idle color.</p>';
@@ -109,7 +109,7 @@ for(const key of ['1','2','3','4','5','6','7','8','9','Clear','0','⌫','.']){
 }
 $('key-done').onclick=()=>{
     if(!edit)return;
-    const n=Number(value); const max=edit.pin?(config.pins[edit.name].type==='gpio'?27:15):({seconds:99,duty:100,frequency:1000,steps:1000,water_seconds:99,syrup1_seconds:99,syrup2_seconds:99}[edit.name]);
+    const n=Number(value); const max=edit.pin?(config.pins[edit.name].type==='gpio'?27:15):({seconds:99,duty:100,frequency:1000,steps:100000,water_seconds:99,syrup1_seconds:99,syrup2_seconds:99}[edit.name]);
     const min=edit.pin||edit.name==='duty'||edit.name.endsWith('_seconds')?0:edit.name==='seconds'?.1:1;
     if(value===''||!Number.isFinite(n)||n<min||n>max||((edit.pin||['steps','frequency'].includes(edit.name))&&!Number.isInteger(n))){$('key-value').textContent=`Use ${min}–${max}`;fresh=true;return;}
     if(edit.pin)config.pins[edit.name].number=n;else config[edit.name]=n;

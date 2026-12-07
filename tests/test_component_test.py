@@ -267,7 +267,8 @@ class SharedComponentTests(unittest.TestCase):
         self.assertEqual(defaults['rgb']['color'],'cyan')
         self.assertEqual(defaults['rgb']['pressed_color'],RGB.RGB_PRESSED_COLOR)
         self.assertEqual(defaults['rgb']['active_high'],RGB.RGB_ACTIVE_HIGH)
-        self.assertEqual(defaults['distance']['pins']['trig']['number'],HCSR04.HCSR04_TRIG_PIN)
+        from main import SETTINGS
+        self.assertEqual(defaults['distance']['pins']['trig']['number'],SETTINGS.sensor_trig)
         for data in defaults.values():
             tester.validate(data,preparing=True)
 

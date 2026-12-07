@@ -18,8 +18,8 @@ from .pins import require_pi
 # Echo timing uses Linux edge timestamps, not Python polling times.
 
 # Native BCM pins only: trigger and echo use short pulses.
-HCSR04_ECHO_PIN = 27
-HCSR04_TRIG_PIN = 22
+HCSR04_TRIG_PIN = 5
+HCSR04_ECHO_PIN = 6
 
 # Constants
 SOUND_SPEED = 343.0  # m/s at 20 degrees C

@@ -9,7 +9,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 import website
 
-APPS={'main':'main.py','demo':'demo.py','website':'website.py','components':'tools/component_test.py'}
+APPS={'main':'main.py','demo':'tests/demo.py','website':'website.py','components':'tools/component_test.py','website_test':'tests/website_test.py'}
 
 
 class MenuHandler(website.OrderRequestHandler):

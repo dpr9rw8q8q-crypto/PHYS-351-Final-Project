@@ -1,3 +1,10 @@
+# Support both python3 tests/demo.py and python3 -m tests.demo.
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
 # Code written with assistance from OpenAI ChatGPT (Codex).
 from itertools import cycle
 from unittest.mock import patch

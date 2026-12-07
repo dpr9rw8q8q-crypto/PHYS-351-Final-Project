@@ -1,4 +1,5 @@
 // Transport only: JScratch owns the display and input; Python owns machine progress.
+const teaWebsiteTest = typeof location !== "undefined" && /(?:\?|&)website-test=/.test(location.search);
 let teaSaving = false;
 let progressOpening = false;
 let beginSaving = false;
@@ -68,11 +69,17 @@ async function pollTeaProgress() {
         vars["Progress message"] = level
             ? (level.elapsed_seconds < level.required_seconds
                 ? "Checking level: "+level.elapsed_seconds.toFixed(1)+" / "+level.required_seconds.toFixed(1)+" s"
-                : "Waiting for a level reading…")
+                : level.leveled ? "Level confirmed." : "Waiting for a level reading…")
             : state.message;
         vars["Progress percent"] = state.percent;
         vars["Progress busy"] = state.busy;
         vars["Customer id"] = state.customer_id || 0;
+        if (teaWebsiteTest && (state.section === "progress" || state.section === "complete")
+                && vars["Idle ready"] && !vars["Progress active"]) {
+            vars["Progress active"] = true;
+            vars["Idle ready"] = false;
+            broadcastMessage("Show test progress");
+        }
         if (state.section === "intro" && state.customer_id > (vars["Seen customer"] || 0))
             vars["Customer arrived"] = true;
         if (state.section === "idle" && !vars["Intro playing"] && (vars["Menu ready"] || vars["Progress active"]))

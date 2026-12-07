@@ -66,10 +66,13 @@ def choose_python(project, *, hardware=True):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("script", choices=("main.py", "website.py", "demo.py", "tools/component_test.py", "tools/app_menu.py", "tools/log_viewer.py"))
+    parser.add_argument("script", choices=("main.py", "website.py", "demo.py", "tests/demo.py", "tests/website_test.py", "tools/component_test.py", "tools/app_menu.py", "tools/log_viewer.py"))
     parser.add_argument("--report", action="store_true", help="generate GPIO report in log viewer")
     parser.add_argument("--check", action="store_true", help="print paths without running the project")
     args = parser.parse_args()
+    # Existing desktop copies may still request the old demo path.
+    if args.script == "demo.py":
+        args.script = "tests/demo.py"
     project = Path(__file__).resolve().parents[1]
     if not all((project / name).is_file() for name in ("main.py", "website.py", "JScratch/canvas.html")):
         show_error("Keep tools/pi_launcher.py inside the project, with main.py, website.py and JScratch at its root.")
@@ -77,7 +80,7 @@ def main():
     if not (project / args.script).is_file():
         show_error("Missing script: " + str(project / args.script))
         return 1
-    python = choose_python(project, hardware=args.script in ("main.py", "tools/component_test.py"))
+    python = choose_python(project, hardware=args.script in ("main.py", "tools/component_test.py", "tests/website_test.py"))
     if args.check:
         print("Project:", project)
         print("Python:", python)

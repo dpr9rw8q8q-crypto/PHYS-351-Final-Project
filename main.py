@@ -1,6 +1,6 @@
 """Tea maker: edit these settings, then read the order sequence below."""
 from components.pins import expander
-from main_backend import Settings, Session, calculate_recipe, prepare_drink
+from main_backend import Settings, Session, calculate_recipe, move_cup, prepare_drink
 
 # BCM numbers for Pi pins; expander(n) for AW9523 channels at 0x58.
 SETTINGS = Settings(
@@ -21,8 +21,8 @@ SETTINGS = Settings(
     syrup2_pin=expander(7),
 
     # Ultrasonic sensor.
-    sensor_trig=22,
-    sensor_echo=27,
+    sensor_trig=5,  # Physical pin 37; piscreen reserves GPIO22.
+    sensor_echo=6,
 
     # Hardware SPI1 accelerometer: level target in g, including gravity on Z.
     accelerometer_cs=23,
@@ -42,9 +42,13 @@ SETTINGS = Settings(
 
     # Stirring.
     stir_seconds=3.0,
-    stir_steps=200,
     dc_frequency=100,
     dc_duty=50,
+
+    # Conveyor: step count sets travel; seconds sets the delay budget for those steps.
+    conveyor_steps=200,
+    conveyor_seconds=3.0,
+    conveyor_direction="cw",
 
     # Customer detection and screen timing.
     customer_distance=0.5,
@@ -58,6 +62,7 @@ SETTINGS = Settings(
     water_color="green",
     syrup1_color="red",
     syrup2_color="blue",
+    conveyor_color="blue",
     stir_color="blue",
     complete_color="green",
 )
@@ -84,6 +89,7 @@ def main():
                 drink.dispense("water")
                 drink.dispense("syrup1")
                 drink.dispense("syrup2")
+                move_cup(SETTINGS, rgb=machine.rgb)
                 drink.stir()
             # Each step has already closed the hardware it used.
             machine.show_complete(SETTINGS)

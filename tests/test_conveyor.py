@@ -1,0 +1,64 @@
+"""Conveyor travel settings, per-move cleanup, and calibration defaults."""
+from dataclasses import replace
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import main
+import main_backend as backend
+from tests import website_test
+from tools import component_test
+
+
+class ConveyorTests(unittest.TestCase):
+    def test_move_uses_steps_duration_direction_and_closes_motor(self):
+        settings=replace(main.SETTINGS,conveyor_steps=400,conveyor_seconds=6,conveyor_direction='ccw')
+        motor,rgb=Mock(),Mock()
+        with patch.object(backend,'StepperMotor',return_value=motor),patch.object(backend,'update_progress'):
+            backend.move_cup(settings,rgb=rgb)
+        motor.setup_pins.assert_called_once_with(pins=settings.stepper_pins,sleep_pin=settings.stepper_sleep)
+        motor.move.assert_called_once_with(steps=400,step_delay=.015,direction='ccw')
+        motor.close.assert_called_once()
+        rgb.show.assert_called_once_with(settings.conveyor_color)
+
+    def test_interrupt_and_failed_setup_release_partial_motor(self):
+        for operation,error in [('setup_pins',OSError('GPIO busy')),('move',KeyboardInterrupt())]:
+            motor=Mock();getattr(motor,operation).side_effect=error
+            with self.subTest(operation=operation),patch.object(backend,'StepperMotor',return_value=motor), \
+                 patch.object(backend,'update_progress'):
+                with self.assertRaises(RuntimeError if operation=='setup_pins' else KeyboardInterrupt):
+                    backend.move_cup(main.SETTINGS)
+            motor.close.assert_called_once()
+
+    def test_invalid_motion_is_rejected_before_setup(self):
+        for changes in ({'conveyor_steps':0},{'conveyor_seconds':0},{'conveyor_seconds':float('nan')},
+                        {'conveyor_direction':'invalid'},{'conveyor_steps':True}):
+            with self.subTest(changes=changes),patch.object(backend,'StepperMotor') as motor:
+                with self.assertRaises(ValueError):backend.move_cup(replace(main.SETTINGS,**changes))
+                motor.assert_not_called()
+
+    def test_comp_test_defaults_follow_main_conveyor_calibration(self):
+        settings=replace(main.SETTINGS,conveyor_steps=2400,conveyor_seconds=8.5,conveyor_direction='ccw')
+        with patch.object(main,'SETTINGS',settings):data=component_test.component_defaults()['stepper']
+        self.assertEqual(data['steps'],2400)
+        self.assertEqual(data['seconds'],8.5)
+        self.assertEqual(data['direction'],'ccw')
+        component_test.validate(data)
+        module=Mock(__name__='components.stepper_motor')
+        with patch.object(component_test,'import_module',return_value=module):
+            component_test.run_test(component_test.validate(data))
+        self.assertEqual(module.main.call_args.kwargs['steps'],2400)
+        self.assertEqual(module.main.call_args.kwargs['duration'],8.5)
+        self.assertEqual(module.main.call_args.kwargs['direction'],'ccw')
+
+    def test_website_conveyor_stage_does_not_run_sensors_valves_or_stirring(self):
+        with patch.object(website_test.backend,'move_cup') as move, \
+             patch.object(website_test.backend,'prepare_drink') as drink, \
+             patch.object(website_test,'TestSession') as session, \
+             patch.object(website_test.backend,'update_progress'):
+            website_test.run_stage(website_test.validate_test({'section':'conveyor'}))
+        move.assert_called_once_with(main.SETTINGS)
+        drink.assert_not_called()
+        session.assert_not_called()
