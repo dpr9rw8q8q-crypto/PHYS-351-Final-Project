@@ -51,6 +51,7 @@ class MainTests(unittest.TestCase):
                 self.index = len(devices)
                 devices.append(self)
             def setup_pins(self, **settings):
+                events.append(('setup', self.index))
                 if self.index == setup_failure:
                     raise OSError('GPIO busy')
             def run(self, **settings):
@@ -133,8 +134,8 @@ class MainTests(unittest.TestCase):
         self.assertEqual(sum(call.args == (.015,) for call in sleep.call_args_list),200)
         self.assertTrue(any(call.args == (8,) for call in sleep.call_args_list))
         self.assertEqual(gpio.levels,{})
-        self.assertEqual(len(board.pins),12)
-        self.assertTrue(all(not board.get_pin(n).value for n in (5,6,7,10,11,12,13,14)))
+        self.assertEqual(len(board.pins),11)
+        self.assertTrue(all(not board.get_pin(n).value for n in (5,7,10,11,12,13,14)))
         self.assertTrue(all(board.get_pin(n).value for n in (1,2,3)))
         self.assertTrue(all(settings.get('demo') for stage,_,settings in stages if stage != 'water' and stage != 'syrup2' and stage != 'sugar'))
         complete = next(args[0] for stage,args,_ in stages if stage == 'complete')
@@ -148,8 +149,12 @@ class MainTests(unittest.TestCase):
 
     def test_hardware_order_and_cleanup(self):
         stages,events,*_ = self.run_sequence()
-        self.assertEqual(events[:5],[('valve',0,8),('valve',2,.5),('dc','start'),('stepper',200),('dc','stop')])
-        self.assertEqual(events[-5:],[('close',i) for i in (4,3,2,1,0)])
+        self.assertEqual(events, [
+            ('setup',0), ('valve',0,8), ('close',0),
+            ('setup',1), ('valve',1,.5), ('close',1),
+            ('setup',2), ('setup',3), ('dc','start'), ('stepper',200),
+            ('close',3), ('close',2),
+        ])
         self.assertIn('complete',[stage[0] for stage in stages])
 
     def test_plain_water_skips_syrups_and_sugar(self):
@@ -162,20 +167,30 @@ class MainTests(unittest.TestCase):
         self.assertEqual([event for event in events if event[0]=='valve'],[('valve',0,6),('valve',1,.25)])
 
     def test_each_component_setup_failure_names_component_and_closes_partial_setup(self):
-        for index,name in enumerate(('Water valve','Syrup 1 valve','Syrup 2 valve','DC stirrer','Stepper stirrer')):
+        cases = [(0,'Water valve','syrup2'), (1,'Syrup 1 valve','syrup1'),
+                 (1,'Syrup 2 valve','syrup2'), (2,'DC stirrer','syrup2'),
+                 (3,'Stepper stirrer','syrup2')]
+        for index, name, beverage in cases:
             with self.subTest(component=name):
-                stages,events,_,_,_,error = self.run_sequence(setup_failure=index)
+                order = dict(beverage=beverage, size='large', sugar=50)
+                stages,events,_,_,_,error = self.run_sequence(setup_failure=index, order=order)
                 self.assertIn(name+' setup failed',str(error))
-                self.assertEqual(events,[('close',i) for i in reversed(range(index+1))])
+                expected = [0] + ([1] if index >= 1 else []) + ([2] if index == 2 else [3,2] if index == 3 else [])
+                self.assertEqual([e[1] for e in events if e[0]=='close'], expected)
+                self.assertEqual([e[1] for e in events if e[0]=='setup'], list(range(index+1)))
                 self.assertNotIn('complete',[stage[0] for stage in stages])
 
     def test_each_running_component_error_names_component_and_stops(self):
-        for index,name in enumerate(('Water valve','Syrup 1 valve','Syrup 2 valve','DC stirrer','Stepper stirrer')):
+        cases = [(0,'Water valve','syrup2'), (1,'Syrup 1 valve','syrup1'),
+                 (1,'Syrup 2 valve','syrup2'), (2,'DC stirrer','syrup2'),
+                 (3,'Stepper stirrer','syrup2')]
+        for index, name, beverage in cases:
             with self.subTest(component=name):
-                order={'beverage':'syrup1' if index==1 else 'syrup2','sugar':50,'size':'large'}
+                order = dict(beverage=beverage, size='large', sugar=50)
                 stages,events,_,_,_,error = self.run_sequence(order=order,run_failure=index)
                 self.assertIn(name+' operation failed',str(error))
-                self.assertEqual(events[-5:],[('close',i) for i in (4,3,2,1,0)])
+                expected = [0] if index == 0 else [0,1] if index == 1 else [0,1,3,2]
+                self.assertEqual([e[1] for e in events if e[0]=='close'], expected)
                 self.assertNotIn('complete',[stage[0] for stage in stages])
                 self.assertIn(name,next(args[0] for stage,args,_ in stages if stage=='error'))
 
@@ -193,16 +208,16 @@ class MainTests(unittest.TestCase):
 
     def test_quit_during_dispensing_closes_outputs(self):
         stages,events,*_ = self.run_sequence(interrupted=True)
-        self.assertEqual(events[-5:],[('close',i) for i in (4,3,2,1,0)])
+        self.assertEqual(events, [('setup',0), ('valve',0,8), ('close',0)])
         self.assertNotIn('complete',[stage[0] for stage in stages])
 
     def test_cleanup_failure_still_closes_other_devices_and_prevents_completion(self):
-        stages, events, _, _, _, error = self.run_sequence(cleanup_failure=4)
+        stages, events, _, _, _, error = self.run_sequence(cleanup_failure=3)
         self.assertIn('Stepper stirrer cleanup failed', str(error))
-        self.assertEqual(events[-5:], [('close',i) for i in (4,3,2,1,0)])
+        self.assertEqual([e[1] for e in events if e[0]=='close'], [0,1,3,2])
         self.assertNotIn('complete', [stage[0] for stage in stages])
 
     def test_cleanup_failure_preserves_original_operation_error(self):
-        _, events, _, _, _, error = self.run_sequence(run_failure=0, cleanup_failure=4)
+        _, events, _, _, _, error = self.run_sequence(run_failure=0, cleanup_failure=0)
         self.assertIn('Water valve operation failed', str(error))
-        self.assertEqual(events[-5:], [('close',i) for i in (4,3,2,1,0)])
+        self.assertEqual(events, [('setup',0), ('valve',0,8), ('close',0)])

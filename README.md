@@ -98,19 +98,36 @@ The website stays running throughout this sequence. It is not restarted between 
 
 ## Settings and the readable main loop
 
-`main.py` contains an editable `SETTINGS` block, stage-color constants, and the
-complete order loop. Each call shows the actual settings it receives: RGB pins,
-flash intervals, ultrasonic pins/ranges, water and syrup calibration, button poll
-and debounce times, valve pins, and motor timing/speed settings. Hardware setup
-and cleanup remain in the backend helpers.
+`main.py` contains an editable `SETTINGS` block and the complete order loop.
+Each helper receives that whole object and reads the values it needs in
+`main_backend.py`. Pins, durations, button timing, and stage colors are all
+adjustable together at the top of `main.py`, without long argument lists:
+
+```python
+machine.wait_for_customer(SETTINGS)
+order = machine.wait_for_order(SETTINGS)
+recipe = calculate_recipe(SETTINGS, order)
+machine.wait_for_prepare_press(SETTINGS)
+with prepare_drink(SETTINGS, recipe, rgb=machine.rgb) as drink:
+    drink.dispense("water")
+    drink.dispense("syrup1")
+    drink.dispense("syrup2")
+    drink.stir()
+```
 
 The sequence is: set up RGB → start website → detect customer → wait for Begin
 Order → receive the selected drink → wait for the physical RGB button → dispense
 water and selected syrup → stir → show completion → repeat.
 
 `main_backend.py` handles calculations, website threading, customer detection,
-progress, hardware setup, and cleanup. Leaving the drink block attempts to close
-all partially initialized valves/motors, including after Stop, Ctrl+C, or a fault.
+progress, hardware setup, and cleanup. Dispense/stir helpers apply the configured
+RGB color when a step runs and skip unused syrup automatically. Calibration
+uses the same operations without claiming the RGB. Each nonzero valve step sets
+up its valve, runs it, and closes it before the next step. Unused syrups are never
+set up. The two stirring motors are set up together only for stirring, then both
+are closed. Zero-duration steps do not claim hardware. The ultrasonic sensor is
+open only during customer detection; RGB remains available throughout the flow.
+Partially initialized hardware is also cleaned up after Stop, Ctrl+C, or a fault.
 Failures stop the machine and preserve the original error if cleanup also fails.
 The demo calls this same main loop with simulated hardware endpoints.
 
@@ -142,23 +159,23 @@ a drink: release it, then press again. Confirmation uses 5 ms polling and a
 
 | Phase | Default light |
 | --- | --- |
-| Website start, idle/customer recognition, intro | Red ↔ blue, change every 1 second |
+| Website start, idle/customer recognition, intro | Red ↔ off, change every 1 second |
 | Selecting drink options | Blue |
-| Final Prepare Order selected; waiting for physical button | Red ↔ blue, change every 0.5 seconds |
+| Final Prepare Order selected; waiting for physical button | Red ↔ off, change every 0.5 seconds |
 | Physical button accepted | Green; preparation starts |
 | Water | Green |
 | Syrup 1 / syrup 2 | Red / blue |
 | Stirring | Blue |
 | Completed drink | Green |
 
-Flashing alternates red with blue so the ring stays illuminated. Only individual
+Flashing alternates red with off. Only individual
 red, green, and blue channels are used. The RGB remains initialized across drinks;
 shutdown/Ctrl+C turns it off. The same main thread handles the light and other
 expander operations, so a background flashing thread cannot compete for I2C
 access. RGB setup/read/write errors stop the machine and trigger cleanup.
 
 Edit `startup_flash_seconds`, `prepare_flash_seconds`, RGB pin settings, and the
-`*_COLOR` constants in `main.py` to adjust feedback. Keep the switch's external
+`*_color` fields in `SETTINGS` to adjust feedback. Keep the switch's external
 10 kΩ pull-up from channel 4 to 3.3 V. Demo runs the same flow and simulates the
 physical confirmation press without operating real hardware. The standalone
 RGB component test keeps its existing immediate held/released color behavior.
@@ -327,11 +344,13 @@ Use `shortcuts/Run Tea Maker.desktop` for real hardware, `shortcuts/Run Demo.des
 The explicit sequence remains in `main.py`; named component setup and operations live in `main_backend.py`. Repeated error handling is in `tools/component_feedback.py`. Each `components.setup(...)` and `components.run(...)` call has its own `try/except` inside that helper, so a failure is identified immediately. For example:
 
 ```python
-valve_water = components.setup("Water valve", SolenoidValve, pin=VALVE_WATER_PIN)
-components.run("Water valve", valve_water.run, duration=water_duration)
+with ComponentFeedback() as components:
+    valve = components.setup("Water valve", SolenoidValve, pin=settings.water_pin)
+    components.run("Water valve", valve.run, duration=seconds)
+# The valve is closed here, including if setup/run raised an error.
 ```
 
-The log shows setup settings, success, and errors such as `Water valve setup failed: ...` or `Stepper stirrer operation failed: ...`. The sensor has its own named `try/except` in `main_backend.py`. Errors retain their original traceback, stop preparation, and attempt cleanup of every component initialized so far. Cleanup errors also prevent reporting an order as complete.
+Routine setup/start/finished/closed messages are omitted. The log retains errors such as `Water valve setup failed: ...` or `Stepper stirrer operation failed: ...`. The sensor has its own named `try/except` in `main_backend.py`. Errors retain their original traceback, stop preparation, and attempt cleanup of every active component in that step. Cleanup errors also prevent reporting an order as complete.
 
 `demo.py` uses Python's standard-library `unittest.mock.patch` only to replace hardware endpoints and sensor readings. It then calls the real `main.main()`. Edit timings and order behavior in `main.py` once; demo runs those changes automatically. The real valve, motor, sensor setup, and cleanup code are exercised. Demo cannot prove wiring, available GPIO ownership, flow rate, or motor movement.
 

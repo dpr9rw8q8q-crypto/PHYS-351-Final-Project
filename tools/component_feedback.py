@@ -1,12 +1,19 @@
-"""Run each component call in a try block and keep its name in errors."""
+"""Close each step's hardware reliably; log failures without routine success noise."""
 
 
 class ComponentFeedback:
     def __init__(self):
         self.components = []
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, error, traceback):
+        cleanup_error = self.close()
+        if cleanup_error is not None and error is None:
+            raise cleanup_error
+
     def setup(self, name, component_type, **settings):
-        print(f"[{name}] Setup: {settings}", flush=True)
         try:
             component = component_type()
             # Remember partial setup too, so cleanup can still be attempted.
@@ -15,18 +22,14 @@ class ComponentFeedback:
         except Exception as error:
             print(f"[{name}] SETUP FAILED: {error}", flush=True)
             raise RuntimeError(f"{name} setup failed: {error}") from error
-        print(f"[{name}] Setup OK", flush=True)
         return component
 
     def run(self, name, operation, **settings):
-        print(f"[{name}] Starting: {settings}", flush=True)
         try:
-            result = operation(**settings)
+            return operation(**settings)
         except Exception as error:
             print(f"[{name}] OPERATION FAILED: {error}", flush=True)
             raise RuntimeError(f"{name} operation failed: {error}") from error
-        print(f"[{name}] Finished", flush=True)
-        return result
 
     def close(self):
         first_error = None
@@ -34,7 +37,6 @@ class ComponentFeedback:
         for name, component in reversed(self.components):
             try:
                 component.close()
-                print(f"[{name}] Closed", flush=True)
             except Exception as error:
                 print(f"[{name}] CLEANUP FAILED: {error}", flush=True)
                 if first_error is None:

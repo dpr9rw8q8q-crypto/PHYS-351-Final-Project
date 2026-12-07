@@ -19,7 +19,7 @@ class Clock:
 
 
 class OrderRGBTests(unittest.TestCase):
-    def test_flashing_uses_only_single_colors_and_stays_lit_at_both_rates(self):
+    def test_flashing_alternates_red_and_off_at_both_rates(self):
         board = DemoExpander()
         clock = Clock()
         with patch('components.pins._board', return_value=board), patch.object(backend.time, 'monotonic', clock.monotonic):
@@ -28,12 +28,12 @@ class OrderRGBTests(unittest.TestCase):
             for interval in (1, .5):
                 clock.now = 0
                 rgb.flash(interval)
-                for moment, expected in ((0,'red'),(interval*.99,'red'),(interval,'blue'),(interval*2,'red')):
+                for moment, expected in ((0,'red'),(interval*.99,'red'),(interval,None),(interval*2,'red')):
                     clock.now = moment
                     rgb.update()
                     self.assertEqual(rgb.light._color, expected)
-                    # Common anode: exactly one cathode LOW means one lit color.
-                    self.assertEqual(sum(not board.get_pin(n).value for n in (1,2,3)), 1)
+                    # Common anode: LOW lights red; all HIGH switches the ring off.
+                    self.assertEqual(sum(not board.get_pin(n).value for n in (1,2,3)), 1 if expected else 0)
             rgb.show('green')
             clock.now += 100
             rgb.update()
@@ -62,10 +62,8 @@ class OrderRGBTests(unittest.TestCase):
         with patch.object(backend, 'RGBLight', return_value=device), patch.object(backend, 'update_progress'):
             with self.assertRaisesRegex(RuntimeError, 'Website stopped'):
                 with backend.Session(main.SETTINGS) as session:
-                    session.setup_rgb(red=main.SETTINGS.rgb_red, green=main.SETTINGS.rgb_green,
-                                      blue=main.SETTINGS.rgb_blue, button=main.SETTINGS.rgb_button,
-                                      active_high=False)
-                    session.wait_for_prepare_press(flash_seconds=.5, poll_seconds=.005, debounce_seconds=.02)
+                    session.setup_rgb(main.SETTINGS)
+                    session.wait_for_prepare_press(main.SETTINGS)
         device.close.assert_called_once()
 
     def test_rgb_setup_failure_is_cleaned_up_before_website_start(self):
@@ -75,7 +73,7 @@ class OrderRGBTests(unittest.TestCase):
              patch.object(backend, 'update_progress'):
             with self.assertRaisesRegex(OSError, 'I2C fault'):
                 with backend.Session(main.SETTINGS) as session:
-                    session.setup_rgb(red=1, green=2, blue=3, button=4, active_high=False)
+                    session.setup_rgb(main.SETTINGS)
         device.close.assert_called_once()
         website.assert_not_called()
 
@@ -86,31 +84,60 @@ class OrderRGBTests(unittest.TestCase):
         events = []
         session = Mock()
         session.wait_for_order.return_value = dict(beverage='syrup1', size='medium', sugar=25)
-        session.wait_for_prepare_press.side_effect = lambda **kwargs:events.append('confirmed')
-        session.rgb.show.side_effect = lambda color:events.append(color)
+        session.wait_for_prepare_press.side_effect = lambda settings:events.append('confirmed')
         session.show_complete.side_effect = KeyboardInterrupt
         drink = Mock()
         drink.dispense.side_effect = lambda liquid:events.append(liquid)
         drink.stir.side_effect = lambda:events.append('stir')
         @contextmanager
-        def prepare(**kwargs):
+        def prepare(received_settings, recipe, *, rgb):
             self.assertEqual(events, ['confirmed'])
-            self.assertEqual(kwargs['recipe'], {'water':8,'syrup1':.5,'syrup2':0})
-            self.assertEqual(kwargs['dc_duty'],35)
-            self.assertEqual(kwargs['water_pin'],settings.water_pin)
-            self.assertEqual(kwargs['stepper_pins'],settings.stepper_pins)
+            self.assertIs(received_settings, settings)
+            self.assertIs(rgb, session.rgb)
+            self.assertEqual(recipe, {'water':8,'syrup1':.5,'syrup2':0})
+            self.assertEqual(received_settings.dc_duty,35)
             yield drink
         with patch.object(main, 'SETTINGS', settings), patch.object(main, 'Session') as cls, \
              patch.object(main, 'prepare_drink', side_effect=prepare):
             cls.return_value.__enter__.return_value = session
             cls.return_value.__exit__.return_value = False
             with self.assertRaises(KeyboardInterrupt): main.main()
-        session.start_website.assert_called_once_with(flash_seconds=1.2)
-        session.wait_for_prepare_press.assert_called_once_with(flash_seconds=.4,poll_seconds=.005,debounce_seconds=.02)
-        self.assertEqual(events, ['confirmed',main.WATER_COLOR,'water',main.SYRUP1_COLOR,'syrup1',main.STIR_COLOR,'stir'])
-        session.wait_for_customer.assert_called_once_with(trig=settings.sensor_trig, echo=settings.sensor_echo,
-            distance=settings.customer_distance, clear_distance=settings.customer_clear, timeout=settings.sensor_timeout,
-            idle_seconds=settings.idle_seconds, flash_seconds=1.2)
+        session.start_website.assert_called_once_with(settings)
+        session.setup_rgb.assert_called_once_with(settings)
+        session.wait_for_prepare_press.assert_called_once_with(settings)
+        self.assertEqual(events, ['confirmed','water','syrup1','syrup2','stir'])
+        session.wait_for_customer.assert_called_once_with(settings)
+        session.wait_for_begin.assert_called_once_with(settings)
+        session.wait_for_order.assert_called_once_with(settings)
+        session.show_complete.assert_called_once_with(settings)
+
+    def test_drink_colors_follow_active_steps_and_skip_unused_syrup(self):
+        events = []
+        rgb = Mock()
+        rgb.show.side_effect = lambda color: events.append(('color', color))
+        valve = Mock()
+        valve.setup_pins.side_effect = lambda **kwargs: events.append(('setup', 'valve'))
+        valve.run.side_effect = lambda **kwargs: events.append(('run', 'valve'))
+        valve.close.side_effect = lambda: events.append(('close', 'valve'))
+        dc, stepper = Mock(), Mock()
+        dc.start.side_effect = lambda **kwargs: events.append(('run', 'DC stirrer'))
+        stepper.move.side_effect = lambda **kwargs: events.append(('run', 'Stepper stirrer'))
+        dc.close.side_effect = lambda: events.append(('close', 'DC stirrer'))
+        stepper.close.side_effect = lambda: events.append(('close', 'Stepper stirrer'))
+        drink = backend.Drink(main.SETTINGS, {'water':4, 'syrup1':0, 'syrup2':.5},
+                              progress=False, rgb=rgb)
+        with patch.object(backend, 'SolenoidValve', return_value=valve), \
+             patch.object(backend, 'DCMotor', return_value=dc), \
+             patch.object(backend, 'StepperMotor', return_value=stepper):
+            for liquid in ('water', 'syrup1', 'syrup2'):
+                drink.dispense(liquid)
+            drink.stir()
+        self.assertEqual(events, [
+            ('color', main.SETTINGS.water_color), ('setup', 'valve'), ('run', 'valve'), ('close', 'valve'),
+            ('color', main.SETTINGS.syrup2_color), ('setup', 'valve'), ('run', 'valve'), ('close', 'valve'),
+            ('color', main.SETTINGS.stir_color), ('run', 'DC stirrer'),
+            ('run', 'Stepper stirrer'), ('close', 'Stepper stirrer'), ('close', 'DC stirrer'),
+        ])
 
     def test_rgb_pin_conflicts_rejected_before_hardware(self):
         with self.assertRaisesRegex(ValueError, 'conflict'):
