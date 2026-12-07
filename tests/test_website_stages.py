@@ -129,7 +129,7 @@ with patch.object(app.backend,'LIS3DH',Sensor), patch.object(app.backend,'Soleno
             try:
                 connection.request('GET','/api/website-test/settings')
                 response=connection.getresponse();settings=json.loads(response.read())
-                self.assertEqual(settings['sensor_trig'],26)
+                self.assertEqual(settings['sensor_trig'],app.SETTINGS.sensor_trig)
                 for path in ('/api/begin','/api/order'):
                     connection.request('POST',path,'{}',headers={'Origin':origin,'Host':'localhost:'+str(server.server_port),'Content-Type':'application/json'})
                     response=connection.getresponse();response.read();self.assertEqual(response.status,409)

@@ -36,7 +36,7 @@ class Element {
     const flush=()=>new Promise(resolve=>setImmediate(resolve));
     const option=(name,value)=>get('settings').querySelectorAll('[data-option]').find(b=>b.dataset.option===name&&b.dataset.value===value);
     vm.runInContext(fs.readFileSync(path.join(root,'tools/component-test.js'),'utf8'),context);
-    assert.equal(get('menu').children.length,8);
+    assert.equal(get('menu').children.length,9);
     run("select('valves')"); await flush();
     assert.deepEqual(Object.keys(requests.at(-1).data.pins),['water','syrup1','syrup2']);
     assert.deepEqual(Object.values(requests.at(-1).data.pins).map(p=>p.number),[5,6,7]);
@@ -75,5 +75,12 @@ class Element {
     assert.equal(requests.at(-1).data.steps,2400);
     assert.equal(requests.at(-1).data.seconds,defaults.stepper.seconds);
     assert(get('settings').innerHTML.includes('Steps set conveyor travel'));
-    console.log('Calibration, conveyor timing, and live SPI menu controls passed.');
+    run("select('servo')");await flush();
+    assert.equal(requests.at(-1).data.pins.pin.number,13);
+    assert.equal(get('settings').querySelectorAll('[data-source]').length,0);
+    run("openKeys('angle',false); value='-30'");get('key-done').onclick();await flush();
+    assert.equal(requests.at(-1).data.angle,-30);
+    assert.equal(requests.at(-1).data.rest_angle,0);
+    assert(get('settings').innerHTML.includes('return to rest'));
+    console.log('Calibration, conveyor, servo angle, and live SPI controls passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

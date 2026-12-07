@@ -13,13 +13,13 @@ from unittest.mock import Mock, patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 # Import before patch.dict(sys.modules): restoring that dictionary must not
 # discard newly imported drivers while leaving stale package attributes.
-from components import servo_motor, DC_motor, stepper_motor
+from components import valve, DC_motor, stepper_motor
 from tools import component_test as tester
 from tools.demo_hardware import DemoGPIO, DemoExpander, DemoLGPIO
 
 
 def settings(kind, source='gpio'):
-    defaults={'valve':[21],'dc':[12],'stepper':[4,22,13,19,26], 'distance':[16,27],
+    defaults={'servo':[13],'valve':[21],'dc':[12],'stepper':[4,22,13,19,26], 'distance':[16,27],
               'rgb':[6,16,20], 'acceleration':[23], 'io':[0], 'valves':[5,6,7]}
     return {'component':kind,'seconds':1,'active_high':True,'pins':{name:{'type':source,'number':number,'address':88}
         for name,number in zip(tester.PIN_FIELDS[kind],defaults[kind])}}
@@ -58,6 +58,7 @@ class ComponentTesterTests(unittest.TestCase):
                 gpio,board=DemoGPIO(),DemoExpander()
                 stack.enter_context(patch('components.pins.pi_gpio',return_value=gpio))
                 stack.enter_context(patch('components.DC_motor.pi_gpio',return_value=gpio))
+                stack.enter_context(patch('components.servo.pi_gpio',return_value=gpio))
                 stack.enter_context(patch('components.pins._board',return_value=board))
                 stack.enter_context(patch('components.HCSR04.import_module',return_value=DemoLGPIO(gpio)))
                 stack.enter_context(patch('components.HCSR04.open_header_chip',return_value=0))
@@ -69,7 +70,7 @@ class ComponentTesterTests(unittest.TestCase):
                 interrupt = KeyboardInterrupt if kind in ('rgb','distance','acceleration') else None
                 stack.enter_context(patch('time.sleep',side_effect=interrupt))
                 stack.enter_context(patch('components.RGB.sleep',side_effect=interrupt))
-                for module in ('components.servo_motor','components.DC_motor','components.stepper_motor'):
+                for module in ('components.valve','components.servo','components.DC_motor','components.stepper_motor'):
                     stack.enter_context(patch(module+'.sleep'))
                 d=settings(kind)
                 if kind in ('distance','rgb','acceleration','io'):d['seconds']=3
@@ -80,7 +81,7 @@ class ComponentTesterTests(unittest.TestCase):
     def test_expander_valve_returns_low_even_when_stopped(self):
         board=DemoExpander()
         d=settings('valve');d['pins']['pin']={'type':'expander','number':2,'address':88}
-        with patch('components.pins._board',return_value=board),patch('components.servo_motor.sleep',side_effect=KeyboardInterrupt):
+        with patch('components.pins._board',return_value=board),patch('components.valve.sleep',side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):tester.run_test(tester.validate(d))
         self.assertFalse(board.get_pin(2).value)
 
@@ -121,7 +122,7 @@ class IdleOutputTests(unittest.TestCase):
     def test_menu_claims_only_outputs_low_on_both_boards_and_releases_on_back(self):
         for kind in tester.COMPONENTS:
             for source in ('gpio', 'expander'):
-                if kind in ('distance','acceleration') and source=='expander':
+                if kind in ('distance','acceleration','servo') and source=='expander':
                     continue
                 with self.subTest(kind=kind, source=source):
                     data=settings(kind)

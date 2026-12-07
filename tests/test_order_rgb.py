@@ -88,8 +88,12 @@ class OrderRGBTests(unittest.TestCase):
         session.wait_for_prepare_press.side_effect = lambda settings:events.append('confirmed')
         session.show_complete.side_effect = KeyboardInterrupt
         drink = Mock()
-        drink.dispense.side_effect = lambda liquid:events.append(liquid)
-        drink.stir.side_effect = lambda:events.append('stir')
+        drink.dispense_water.side_effect = lambda seconds:events.append('water')
+        drink.dispense_syrup1.side_effect = lambda seconds:events.append('syrup1')
+        drink.dispense_syrup2.side_effect = lambda seconds:events.append('syrup2')
+        drink.move_cup_right.side_effect = lambda steps:events.append('conveyor right')
+        drink.move_cup_left.side_effect = lambda steps:events.append('conveyor left')
+        drink.stir.side_effect = lambda seconds, **kwargs:events.append('stir')
         @contextmanager
         def prepare(received_settings, recipe, *, rgb):
             self.assertEqual(events, ['leveled','confirmed'])
@@ -99,17 +103,21 @@ class OrderRGBTests(unittest.TestCase):
             self.assertEqual(received_settings.dc_duty,35)
             yield drink
         with patch.object(main, 'SETTINGS', settings), patch.object(main, 'Session') as cls, \
-             patch.object(main, 'prepare_drink', side_effect=prepare), \
-             patch.object(main, 'move_cup', side_effect=lambda *args, **kwargs: events.append('conveyor')) as conveyor:
+             patch.object(main, 'prepare_drink', side_effect=prepare):
             cls.return_value.__enter__.return_value = session
             cls.return_value.__exit__.return_value = False
             with self.assertRaises(KeyboardInterrupt): main.main()
         session.wait_for_level.assert_called_once_with(settings)
-        conveyor.assert_called_once_with(settings, rgb=session.rgb)
+        drink.move_cup_right.assert_called_once_with(settings.conveyor_steps)
+        drink.move_cup_left.assert_called_once_with(settings.conveyor_steps)
+        drink.stir.assert_called_once_with(settings.stir_seconds, angle=settings.servo_stir_angle)
+        drink.dispense_water.assert_called_once_with(8)
+        drink.dispense_syrup1.assert_called_once_with(.5)
+        drink.dispense_syrup2.assert_called_once_with(0)
         session.start_website.assert_called_once_with(settings)
         session.setup_rgb.assert_called_once_with(settings)
         session.wait_for_prepare_press.assert_called_once_with(settings)
-        self.assertEqual(events, ['leveled','confirmed','water','syrup1','syrup2','conveyor','stir'])
+        self.assertEqual(events, ['leveled','confirmed','water','syrup1','syrup2','conveyor right','stir','conveyor left'])
         session.wait_for_customer.assert_called_once_with(settings)
         session.wait_for_begin.assert_called_once_with(settings)
         session.wait_for_order.assert_called_once_with(settings)
@@ -123,7 +131,9 @@ class OrderRGBTests(unittest.TestCase):
         valve.setup_pins.side_effect = lambda **kwargs: events.append(('setup', 'valve'))
         valve.run.side_effect = lambda **kwargs: events.append(('run', 'valve'))
         valve.close.side_effect = lambda: events.append(('close', 'valve'))
-        dc, stepper = Mock(), Mock()
+        dc, stepper, lift = Mock(), Mock(), Mock()
+        lift.move_to.side_effect = lambda **kwargs: events.append(('servo', kwargs['angle']))
+        lift.close.side_effect = lambda: events.append(('servo', 'rest/close'))
         dc.run.side_effect = lambda **kwargs: events.append(('run', 'DC stirrer'))
         stepper.move.side_effect = lambda **kwargs: events.append(('run', 'Stepper stirrer'))
         dc.close.side_effect = lambda: events.append(('close', 'DC stirrer'))
@@ -132,15 +142,16 @@ class OrderRGBTests(unittest.TestCase):
                               progress=False, rgb=rgb)
         with patch.object(backend, 'SolenoidValve', return_value=valve), \
              patch.object(backend, 'DCMotor', return_value=dc), \
-             patch.object(backend, 'StepperMotor', return_value=stepper):
+             patch.object(backend, 'StepperMotor', return_value=stepper), \
+             patch.object(backend, 'Servo', return_value=lift):
             for liquid in ('water', 'syrup1', 'syrup2'):
                 drink.dispense(liquid)
             drink.stir()
         self.assertEqual(events, [
             ('color', main.SETTINGS.water_color), ('setup', 'valve'), ('run', 'valve'), ('close', 'valve'),
             ('color', main.SETTINGS.syrup2_color), ('setup', 'valve'), ('run', 'valve'), ('close', 'valve'),
-            ('color', main.SETTINGS.stir_color), ('run', 'DC stirrer'),
-            ('close', 'DC stirrer'),
+            ('color', main.SETTINGS.stir_color), ('servo',main.SETTINGS.servo_stir_angle), ('run', 'DC stirrer'),
+            ('close', 'DC stirrer'), ('servo','rest/close'),
         ])
 
     def test_rgb_pin_conflicts_rejected_before_hardware(self):

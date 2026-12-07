@@ -20,10 +20,10 @@ final/
 └── JScratch/               # Interface, animation, and results.txt
 ```
 
-Run commands from this folder. Hardware imports use paths such as `from components.servo_motor import SolenoidValve`. To run a component's built-in test, use its module name:
+Run commands from this folder. Hardware imports use paths such as `from components.valve import SolenoidValve`. To run a component's built-in test, use its module name:
 
 ```sh
-python3 -m components.servo_motor
+python3 -m components.valve
 python3 -m components.HCSR04
 python3 -m components.drivers.AW9523B --help
 python3 tools/gpio_report.py --help
@@ -47,12 +47,14 @@ Choose one section and press **Run Test**:
 | --- | --- | --- |
 | Beginning / ultrasonic | Real HC-SR04, idle screen and recognition | Intro after customer detection |
 | Accelerometer | Real SPI1 LIS3DH with the live leveling screen | First in-range reading after the 3-second display time |
-| Making | Water, selected syrup, then the DC stirring motor | Completion screen after hardware cleanup |
+| Making | Water, selected syrup, then servo lift + DC stirring | Completion screen after hardware cleanup |
 | Conveyor | Stepper cup movement only | Completion screen after the motor is released |
+| Servo | MG996R to working angle, hold, return | Completion screen after returning to rest |
 
-RGB is disabled for all four. Sensor tests never start valves/motors; making
+RGB is disabled for all five. Sensor tests never start valves/motors; making
 skips both sensors, the conveyor, and physical button confirmation. The conveyor
-test runs only the stepper. Drink, cup size, and
+test runs only the stepper; Servo runs only the lift. Making includes the servo
+while the DC stirrer runs. Drink, cup size, and
 sweetness can be selected for making. Pin assignments and durations come from
 `main.py`. Each test ends without starting the next component. The website stays
 open on that stage's result; **Back** returns to the test selector. On-screen
@@ -63,11 +65,10 @@ shows its errors. Closing the tester stops the worker too. The display uses the
 actual JScratch canvas; tests reuse `main_backend.py` rather than duplicate the
 hardware logic. Close other hardware apps before starting this tester.
 
-The approved ultrasonic TRIG assignment is now **GPIO26, physical pin 37**;
-move the wire from GPIO22, which the `piscreen` overlay reserves. ECHO stays
-GPIO27 (physical pin 13). Comp Test and the website tester use these `main.py`
+The current ultrasonic assignments are **TRIG GPIO5, physical pin 29**, and
+**ECHO GPIO6, physical pin 31**. GPIO22 is reserved by `piscreen`. Comp Test and the website tester use these `main.py`
 settings. The unchanged standalone component can be run with explicit pins:
-`python3 components/HCSR04.py --trig 26 --echo 27`.
+`python3 components/HCSR04.py --trig 5 --echo 6`.
 
 The root keeps the application entry points: `main.py`, `main_backend.py`, and
 `website.py`. Test apps are in `tests/`; launchers/helpers are in `tools/`;
@@ -133,6 +134,8 @@ Move the cup on the conveyor
         |
 Stir with the DC motor
         |
+Return cup on conveyor (CCW)
+        |
 Show Order complete
         |
 Return to idle snow and repeat
@@ -154,16 +157,17 @@ recipe = calculate_recipe(SETTINGS, order)
 machine.wait_for_level(SETTINGS)
 machine.wait_for_prepare_press(SETTINGS)
 with prepare_drink(SETTINGS, recipe, rgb=machine.rgb) as drink:
-    drink.dispense("water")
-    drink.dispense("syrup1")
-    drink.dispense("syrup2")
-    move_cup(SETTINGS, rgb=machine.rgb)
-    drink.stir()
+    drink.dispense_water(recipe["water"])
+    drink.dispense_syrup1(recipe["syrup1"])
+    drink.dispense_syrup2(recipe["syrup2"])
+    drink.move_cup_right(SETTINGS.conveyor_steps)
+    drink.stir(SETTINGS.stir_seconds, angle=SETTINGS.servo_stir_angle)
+    drink.move_cup_left(SETTINGS.conveyor_steps)
 ```
 
 The sequence is: set up RGB → start website → detect customer → wait for Begin
 Order → receive the selected drink → check leveling → wait for the physical RGB button → dispense
-water and selected syrup → move cup on conveyor → DC stir → show completion → repeat.
+water and selected syrup → move cup right → DC stir → move cup left → show completion → repeat.
 
 `main_backend.py` handles calculations, website threading, customer detection,
 progress, hardware setup, and cleanup. Dispense/stir helpers apply the configured
@@ -171,7 +175,7 @@ RGB color when a step runs and skip unused syrup automatically. Calibration
 uses the same operations without claiming the RGB. Each nonzero valve step sets
 up its valve, runs it, and closes it before the next step. Unused syrups are never
 set up. The DC motor is set up only for stirring. The stepper is used separately to move
-the cup after dispensing and before stirring. Each motor is closed after its step. Zero-duration steps do not claim hardware. The ultrasonic sensor is
+the cup after dispensing and before stirring, then returns it after stirring. Each motor is closed after its step. Zero-duration steps do not claim hardware. The ultrasonic sensor is
 open only during customer detection; RGB remains available throughout the flow.
 Partially initialized hardware is also cleaned up after Stop, Ctrl+C, or a fault.
 Failures stop the machine and preserve the original error if cleanup also fails.
@@ -260,6 +264,103 @@ using the component's existing printed readings. Details retains the full log.
 Stop sends SIGINT, so the component's own cleanup closes CS and SPI. There is no
 second hardware-reading loop in Comp Test. `components/` is unchanged.
 
+## Changing individual actions in main.py
+
+The `drink` object keeps the settings and RGB feedback, so each action needs only
+its amount. Calls run in order and can be moved or repeated:
+
+| Call | Adjustable amount |
+| --- | --- |
+| `drink.move_cup_right(200)` | 200 full steps CW |
+| `drink.move_cup_left(200)` | 200 full steps CCW |
+| `drink.dispense_water(4)` | Open water for 4 seconds |
+| `drink.dispense_syrup1(.5)` | Open syrup 1 for 0.5 seconds |
+| `drink.dispense_syrup2(.5)` | Open syrup 2 for 0.5 seconds |
+| `drink.stir(3, angle=45)` | Lift, stir for 3 seconds, return lift to rest |
+| `drink.move_servo(30, seconds=2)` | Lift to 30°, hold 2 seconds, return to rest |
+| `drink.run_dc_motor(2, duty=50)` | Run DC only for 2 seconds at 50% duty |
+| `machine.rgb.show("green")` | Steady red, green, or blue |
+| `machine.rgb.flash(.5)` | Red/off blink interval; session waits update the blink |
+
+Omit a valve duration to use its recipe amount. Omit stir arguments to use
+`SETTINGS`. Keep `recipe[...]` in the normal order sequence to honor the website's
+cup size and sweetness. Literal durations are useful for custom sequences and
+calibration. Zero valve/DC durations and zero conveyor steps skip hardware setup.
+`stir()` holds the servo while DC runs; separate `move_servo()` calls return to
+rest before the next action. Customer detection, leveling, and button waits remain
+explicit `machine.wait_for_...` calls; their thresholds and timing come from `SETTINGS`.
+
+Right maps to CW and left to CCW; actual belt direction depends on motor wiring.
+The calibrated step delay is `conveyor_seconds / conveyor_steps`; a shorter move
+uses fewer steps at the same rate. Main now returns by the same step count after
+stirring. Step phase is remembered between moves within the same `drink`, while
+coils and sleep are released after every move. Equal reverse counts give a nominal
+return, not a measured home position: belt slip, missed steps, or movement while
+unpowered require a home sensor for guaranteed positioning.
+
+**Comp Test → Stepper / conveyor** already offers CW/CCW, step count, and timing.
+The terminal round-trip test is `python3 tests/conveyor_test.py`. Edit `STEPS`,
+`SECONDS`, `DIRECTION`, and `RETURN_STEPS` there; set `RETURN_STEPS = 0` for a
+one-way test. `conveyor_direction` in `SETTINGS` supplies the single-move testers;
+the main loop explicitly selects right or left at each call. Setup and cleanup
+remain automatic for all actions, including Stop/Ctrl+C and failures.
+
+## MG996R stirrer lift and valve naming
+
+The old `components/servo_motor.py` solenoid module is now `components/valve.py`.
+All application, tester, demo, and test imports use the new valve path.
+`components/servo.py` is a separate positional MG996R driver, not valve control.
+`components/pins.py` is unchanged.
+
+Connect the servo's orange signal wire to **GPIO13 (physical pin 33)**. Power
+its red wire from a suitable external **5–6 V supply**, and connect its brown
+wire and supply ground to Pi ground. GPIO13 supplies only the control signal.
+The manufacturer specifies 4.8–6.6 V operation and 1.4 A stall current; size the
+supply for the mechanism's load. See [TowerPro's specifications](https://towerpro.com.tw/product/mg996r/).
+Expander channel 13 is a separate connection used by the conveyor. Servo control
+requires a native Pi GPIO; the AW9523 digital outputs do not provide servo PWM.
+
+Editable settings in `main.py`:
+
+```python
+servo_pin=13,
+servo_rest_angle=0.0,
+servo_stir_angle=45.0,
+servo_settle_seconds=0.5,
+stir_seconds=3.0,
+```
+
+`drink.stir()` sets up the servo at rest, moves it to the working angle, and
+allows it to settle before starting the DC motor. PWM remains active throughout
+DC stirring. The DC motor is stopped and closed first; then the servo returns
+to rest, settles, stops PWM, and releases GPIO. This cleanup is attempted on
+Stop/Ctrl+C, partial setup failures, and DC errors as well. A zero stirring
+duration skips both the servo and DC motor. No servo is created during valve
+or conveyor operations. Adjust the working angle's sign for the mounted linkage.
+
+The servo runs at 50 Hz, with logical zero at the lab's measured 7.5% duty.
+Its editable calibration table uses the lab5 measured angle/duty pairs over
+−83° to +75°, interpolating between points. A commanded 45° is an estimate;
+verify the position and travel with the mounted stirrer. Zero degrees commands
+a real position; zero PWM duty merely removes control pulses.
+
+**Comp Test → MG996R servo** lets you select native GPIO, working angle, resting
+angle, and hold duration. Use **±** on the keypad for negative angles. Run moves,
+holds, returns to rest, and releases PWM; Stop also attempts the return. The
+worker calls the component's own `main()`. **Website Test → MG996R servo** runs
+just the servo with the normal website display and RGB disabled. Its Making
+mode also exercises servo + DC stirring. Terminal commands:
+
+```sh
+python3 -m components.servo
+python3 tests/servo_test.py
+```
+
+From other Python code, use `Servo.setup_pins()`, `move_to(angle)`, `set_angle(angle)`
+(keeps holding), `run(angle, duration)` (returns afterward), `rest()`, and `close()`.
+Always call `close()` in `finally`. The lab report is calibration evidence, not
+an instruction to reuse its old GPIO17 wiring; this project uses your GPIO13.
+
 ## Conveyor movement and timing
 
 The stepper moves the cup **after dispensing and before stirring**. It no longer
@@ -322,7 +423,7 @@ Use BCM numbers in code; physical header positions are listed separately.
 | DRV8833 AIN1/AIN2/BIN1/BIN2 | expander 10/11/12/13 | — |
 | DRV8833 sleep | expander 14 | — |
 | DC driver PWM | GPIO4 | 7 |
-| HC-SR04 trigger / echo | GPIO26 / GPIO27 | 37 / 13 |
+| HC-SR04 trigger / echo | GPIO5 / GPIO6 | 29 / 31 |
 | LIS3DH SCK / SCL | GPIO21 | 40 |
 | LIS3DH SDI / SDA / MOSI | GPIO20 | 38 |
 | LIS3DH SDO / MISO | GPIO19 | 35 |
@@ -420,10 +521,10 @@ The small **×** in the top-right corner is always visible. Press it with a mous
 Close the tea-maker app first, then run this from the repository folder on the Pi:
 
 ```sh
-python3 -m components.servo_motor
+python3 -m components.valve
 ```
 
-The standalone test opens expander channel 5 for `DURATION` seconds (currently 5), then returns LOW, cleans up, and exits. Edit `SOLENOID_PIN` and `DURATION` in `components/servo_motor.py`, or use Comp Test to choose a pin and duration. GPIO19/20/21 are reserved for SPI1 in the current wiring.
+The standalone test opens expander channel 5 for `DURATION` seconds (currently 5), then returns LOW, cleans up, and exits. Edit `SOLENOID_PIN` and `DURATION` in `components/valve.py`, or use Comp Test to choose a pin and duration. GPIO19/20/21 are reserved for SPI1 in the current wiring.
 
 The normal `main.py` sends its three valve signals to expander channels 5–7; the standalone valve test defaults to channel 5. A DEMO label means the main program is not operating hardware.
 
@@ -441,7 +542,7 @@ Open `main.log` for the tea-maker shortcut's errors, `website.log` for the websi
 
 `main.py` runs the hardware sequence in order, with the website on a separate thread to keep it responsive. It always stops and raises the first hardware error, attempts cleanup, and closes its browser. No `--strict` setting is needed. Demo flags and automatic fallback have been removed from `main.py`. Successful website requests are omitted from the log; HTTP errors are still logged.
 
-`GPIO busy` during sensor setup means a requested GPIO could not be claimed. With the current settings, the trigger is BCM26 and the echo is BCM27. The error now names the exact BCM GPIO and input/output mode. Close other hardware programs and tests, and run `gpioinfo` on the Pi to inspect claimed lines and their consumers. If a touchscreen or other enabled kernel driver uses the pin, choose a genuinely unused GPIO and change both the wiring and the corresponding setting. Do not forcibly release a pin belonging to another device.
+`GPIO busy` during sensor setup means a requested GPIO could not be claimed. With the current settings, the trigger is BCM5 and the echo is BCM6. The error now names the exact BCM GPIO and input/output mode. Close other hardware programs and tests, and run `gpioinfo` on the Pi to inspect claimed lines and their consumers. If a touchscreen or other enabled kernel driver uses the pin, choose a genuinely unused GPIO and change both the wiring and the corresponding setting. Do not forcibly release a pin belonging to another device.
 
 
 ### Separate demo desktop shortcut
@@ -636,7 +737,7 @@ sensor pins. From the project folder, run the wiring configuration you use:
 python3 components/HCSR04.py --trig 17 --echo 27
 
 # Current main.py wiring:
-python3 components/HCSR04.py --trig 26 --echo 27
+python3 components/HCSR04.py --trig 5 --echo 6
 ```
 
 Numbers are BCM GPIO numbers, not header positions. Without arguments the test
@@ -685,4 +786,4 @@ After `light = RGBLight(); light.setup_pins()`, call `light.update_button()` reg
 Comp Test reads its initial pin assignments from the component modules at page load, using `/api/test/defaults.js`. There is no separate JavaScript pin map to keep in sync. Its RGB test calls `components.RGB.main()` with the selected pins, polarity, and colors, using the same `RGBLight.update_button()` method and 5 ms polling as the standalone script; choose released and pressed colors in the menu, or disable button color changes to test a fixed color. All desktop shortcuts and the All Apps menu dispatch through `tools/pi_launcher.py`, and each component uses the shared `components/pins.py` interface with expander address fixed at 0x58. RGB uses channels 1–4 and the three valves use 5–7, so those assignments do not overlap.
 
 
-Comp Test entry points: valve → `components.servo_motor.main(pin, duration)`; DC → `components.DC_motor.main(pin, freq, dc, duration)`; stepper → `components.stepper_motor.main(pins, sleep_pin, steps, direction, duration)`; distance → `components.HCSR04.main(trig, echo)`; RGB → `components.RGB.main(red, green, blue, button, active_high, idle_color, pressed_color)`; accelerometer → `components.LIS3DH_SPI.main(cs)`; digital I/O → `components.pins.main(pin, mode, duration)`. These entry points remain callable with no arguments from the terminal. A stepper duration sets the delay per step; it does not replace the coil sequence with constant HIGH.
+Comp Test entry points: valve → `components.valve.main(pin, duration)`; DC → `components.DC_motor.main(pin, freq, dc, duration)`; stepper → `components.stepper_motor.main(pins, sleep_pin, steps, direction, duration)`; distance → `components.HCSR04.main(trig, echo)`; RGB → `components.RGB.main(red, green, blue, button, active_high, idle_color, pressed_color)`; accelerometer → `components.LIS3DH_SPI.main(cs)`; digital I/O → `components.pins.main(pin, mode, duration)`. These entry points remain callable with no arguments from the terminal. A stepper duration sets the delay per step; it does not replace the coil sequence with constant HIGH.

@@ -29,6 +29,7 @@ def main():
     sensor_gpio = DemoLGPIO(gpio)
     print("DEMO: running main.py with simulated GPIO and I2C.", flush=True)
     with patch("components.pins.pi_gpio", return_value=gpio), \
+         patch("components.servo.pi_gpio", return_value=gpio), \
          patch("components.DC_motor.pi_gpio", return_value=gpio), \
          patch("components.pins._board", return_value=expander_board), \
          patch("components.HCSR04.import_module", return_value=sensor_gpio), \

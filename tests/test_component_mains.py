@@ -22,7 +22,7 @@ class ComponentMainTests(unittest.TestCase):
     def test_selected_settings_are_passed_to_every_component_main(self):
         for kind, defaults in tester.component_defaults().items():
             for source in ('gpio','expander'):
-                if kind in ('distance','acceleration') and source=='expander':
+                if kind in ('distance','acceleration','servo') and source=='expander':
                     continue
                 with self.subTest(kind=kind,source=source):
                     data=json.loads(json.dumps(defaults))
@@ -45,7 +45,7 @@ class ComponentMainTests(unittest.TestCase):
                     else:
                         for name,pin in selected.items():
                             self.assertEqual(kwargs[name],pin)
-                    if kind in ('valve','dc','stepper','io'):
+                    if kind in ('valve','dc','stepper','io','servo'):
                         self.assertEqual(kwargs['duration'],5.5)
                     else:
                         self.assertNotIn('duration',kwargs)
@@ -58,7 +58,7 @@ class ComponentMainTests(unittest.TestCase):
 
     def test_each_main_cleans_up_after_failed_setup(self):
         classes={'valve':'SolenoidValve','dc':'DCMotor','stepper':'StepperMotor',
-                 'rgb':'RGBLight','distance':'HCSR04','acceleration':'LIS3DH'}
+                 'rgb':'RGBLight','distance':'HCSR04','acceleration':'LIS3DH','servo':'Servo'}
         for kind,name in classes.items():
             module=import_module(tester.COMPONENT_MODULES[kind])
             data=tester.validate(tester.component_defaults()[kind])

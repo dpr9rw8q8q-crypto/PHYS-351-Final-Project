@@ -6,7 +6,7 @@ from unittest import TestCase, main
 from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from components import pins
-from components.servo_motor import SolenoidValve
+from components.valve import SolenoidValve
 from components.DC_motor import DCMotor
 
 
@@ -45,7 +45,7 @@ class ShutdownTests(TestCase):
 
     def test_valve_native_gpio_uses_high_low_without_pwm(self):
         gpio = Mock(LOW=0, OUT=1)
-        with patch.object(pins, 'pi_gpio', return_value=gpio), patch('components.servo_motor.sleep') as sleep:
+        with patch.object(pins, 'pi_gpio', return_value=gpio), patch('components.valve.sleep') as sleep:
             valve = SolenoidValve()
             valve.setup_pins(pin=23)
             valve.run(duration=2)
@@ -61,7 +61,7 @@ class ShutdownTests(TestCase):
         for number in range(28):
             with self.subTest(bcm=number):
                 gpio = Mock(LOW=0, OUT=1)
-                with patch.object(pins, 'pi_gpio', return_value=gpio), patch('components.servo_motor.sleep'):
+                with patch.object(pins, 'pi_gpio', return_value=gpio), patch('components.valve.sleep'):
                     valve = SolenoidValve()
                     valve.setup_pins(pin=number)
                     valve.run(duration=1)
@@ -74,7 +74,7 @@ class ShutdownTests(TestCase):
     def test_valve_interrupt_always_sets_low(self):
         valve = SolenoidValve()
         valve.digital = Mock()
-        with patch('components.servo_motor.sleep', side_effect=KeyboardInterrupt):
+        with patch('components.valve.sleep', side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 valve.run(duration=5)
         self.assertEqual([call.args for call in valve.digital.write.call_args_list], [(True,), (False,)])
@@ -82,7 +82,7 @@ class ShutdownTests(TestCase):
     def test_zero_duration_never_opens_valve(self):
         valve = SolenoidValve()
         valve.digital = Mock()
-        with patch('components.servo_motor.sleep') as sleep:
+        with patch('components.valve.sleep') as sleep:
             valve.run(duration=0)
         valve.digital.write.assert_called_once_with(False)
         sleep.assert_not_called()

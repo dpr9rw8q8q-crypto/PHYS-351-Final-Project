@@ -17,12 +17,12 @@ import main_backend as backend
 import website
 from main import SETTINGS
 
-MODES = ('ultrasonic', 'leveling', 'making', 'conveyor')
+MODES = ('ultrasonic', 'leveling', 'making', 'conveyor', 'servo')
 
 
 def validate_test(data):
     if not isinstance(data, dict) or data.get('section') not in MODES:
-        raise ValueError('Choose ultrasonic, leveling, making, or conveyor.')
+        raise ValueError('Choose ultrasonic, leveling, making, conveyor, or servo.')
     order = data.get('order', dict(beverage='water', size='small', sugar=50))
     if not isinstance(order, dict) or set(order) != {'beverage', 'size', 'sugar'}:
         raise ValueError('Choose a drink, cup size, and sweetness.')
@@ -56,12 +56,22 @@ def run_stage(data, settings=SETTINGS):
                                 busy=False, customer=True, section='intro')
     elif section == 'leveling':
         TestSession(settings).wait_for_level(settings)
+    elif section == 'servo':
+        backend.update_progress('stirring', 'Testing stirrer lift servo…', section='progress')
+        with backend.ComponentFeedback() as components:
+            lift = components.setup('Stirrer lift servo', backend.Servo, pin=settings.servo_pin,
+                                    rest_angle=settings.servo_rest_angle,
+                                    settle_seconds=settings.servo_settle_seconds)
+            components.run('Stirrer lift servo', lift.run, angle=settings.servo_stir_angle,
+                           duration=settings.stir_seconds)
+        backend.update_progress('complete', 'Servo test complete. Returned to rest.',
+                                100, busy=False, section='complete')
     elif section == 'conveyor':
         backend.move_cup(settings)
         backend.update_progress('complete', 'Conveyor test complete. Motor released.',
                                 100, busy=False, section='complete')
     else:
-        backend.check_pin_assignments(**backend.valve_pins(settings), dc=settings.dc_pin)
+        backend.check_pin_assignments(**backend.valve_pins(settings), dc=settings.dc_pin, servo=settings.servo_pin)
         recipe = backend.calculate_recipe(settings, data['order'])
         with backend.prepare_drink(settings, recipe) as drink:
             drink.dispense('water')
@@ -192,7 +202,8 @@ class WebsiteTestHandler(website.OrderRequestHandler):
                                     stir_seconds=SETTINGS.stir_seconds, conveyor_steps=SETTINGS.conveyor_steps,
                                     conveyor_seconds=SETTINGS.conveyor_seconds, conveyor_direction=SETTINGS.conveyor_direction,
                                     sensor_trig=SETTINGS.sensor_trig,
-                                    sensor_echo=SETTINGS.sensor_echo))
+                                    sensor_echo=SETTINGS.sensor_echo, servo_pin=SETTINGS.servo_pin,
+                                    servo_rest_angle=SETTINGS.servo_rest_angle, servo_stir_angle=SETTINGS.servo_stir_angle))
         else:
             super().do_GET()
 

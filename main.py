@@ -1,6 +1,6 @@
 """Tea maker: edit these settings, then read the order sequence below."""
 from components.pins import expander
-from main_backend import Settings, Session, calculate_recipe, move_cup, prepare_drink
+from main_backend import Settings, Session, calculate_recipe, prepare_drink
 
 # BCM numbers for Pi pins; expander(n) for AW9523 channels at 0x58.
 SETTINGS = Settings(
@@ -21,7 +21,7 @@ SETTINGS = Settings(
     syrup2_pin=expander(7),
 
     # Ultrasonic sensor.
-    sensor_trig=5,  # Physical pin 37; piscreen reserves GPIO22.
+    sensor_trig=5,  # Physical pin 29.
     sensor_echo=6,
 
     # Hardware SPI1 accelerometer: level target in g, including gravity on Z.
@@ -40,6 +40,12 @@ SETTINGS = Settings(
     water_seconds={"small": 4.0, "medium": 6.0, "large": 8.0},
     syrup_seconds={"syrup1": 1.0, "syrup2": 1.0},  # At 100% sweetness, independent of cup size.
 
+    # MG996R stirrer lift: hold this angle throughout DC stirring, then return.
+    servo_pin=13,  # Physical pin 33; separate from expander channel 13.
+    servo_rest_angle=0.0,
+    servo_stir_angle=45.0,
+    servo_settle_seconds=0.5,
+
     # Stirring.
     stir_seconds=3.0,
     dc_frequency=100,
@@ -48,7 +54,7 @@ SETTINGS = Settings(
     # Conveyor: step count sets travel; seconds sets the delay budget for those steps.
     conveyor_steps=200,
     conveyor_seconds=3.0,
-    conveyor_direction="cw",
+    conveyor_direction="cw",  # Single-move tester; main uses right/left explicitly.
 
     # Customer detection and screen timing.
     customer_distance=0.5,
@@ -86,11 +92,13 @@ def main():
             machine.wait_for_prepare_press(SETTINGS)
 
             with prepare_drink(SETTINGS, recipe, rgb=machine.rgb) as drink:
-                drink.dispense("water")
-                drink.dispense("syrup1")
-                drink.dispense("syrup2")
-                move_cup(SETTINGS, rgb=machine.rgb)
-                drink.stir()
+                # Each action accepts its own amount; reorder or repeat these calls.
+                drink.dispense_water(recipe["water"])
+                drink.dispense_syrup1(recipe["syrup1"])
+                drink.dispense_syrup2(recipe["syrup2"])
+                drink.move_cup_right(SETTINGS.conveyor_steps)  # CW toward stirrer.
+                drink.stir(SETTINGS.stir_seconds, angle=SETTINGS.servo_stir_angle)
+                drink.move_cup_left(SETTINGS.conveyor_steps)   # CCW back to start.
             # Each step has already closed the hardware it used.
             machine.show_complete(SETTINGS)
 

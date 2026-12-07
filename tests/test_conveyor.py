@@ -62,3 +62,43 @@ class ConveyorTests(unittest.TestCase):
         move.assert_called_once_with(main.SETTINGS)
         drink.assert_not_called()
         session.assert_not_called()
+
+    def test_custom_distances_keep_speed_and_phase_across_reverse_and_cleanup(self):
+        from tools.demo_hardware import DemoExpander
+        from components.stepper_motor import StepperMotor
+        board = DemoExpander()
+        phases = []
+        def observe(delay):
+            self.assertAlmostEqual(delay, .015)
+            state = [int(board.get_pin(n).value) for n in (10,11,12,13)]
+            phases.append(StepperMotor.FULL_STEP_TABLE.index(state))
+        drink = backend.Drink(main.SETTINGS, dict(water=0,syrup1=0,syrup2=0), progress=False)
+        with patch('components.pins._board', return_value=board), \
+             patch('components.stepper_motor.sleep', side_effect=observe):
+            drink.move_cup_right(3)
+            self.assertTrue(all(not board.get_pin(n).value for n in (10,11,12,13,14)))
+            drink.move_cup_left(3)
+        self.assertEqual(phases, [0,1,2,1,0,3])
+        self.assertTrue(all(not board.get_pin(n).value for n in (10,11,12,13,14)))
+
+    def test_invalid_and_zero_custom_steps_never_claim_hardware(self):
+        drink = backend.Drink(main.SETTINGS, {}, progress=False)
+        with patch.object(backend, 'StepperMotor') as motor:
+            for steps in (-1, True, 2.5, float('nan')):
+                with self.subTest(steps=steps), self.assertRaises(ValueError):
+                    drink.move_cup_left(steps)
+            drink.move_cup_right(0)
+        motor.assert_not_called()
+
+    def test_reverse_failure_closes_motor_and_stops_order(self):
+        motor = Mock()
+        motor.move.side_effect = KeyboardInterrupt
+        drink = backend.Drink(main.SETTINGS, {}, progress=False)
+        with patch.object(backend, 'StepperMotor', return_value=motor):
+            with self.assertRaises(KeyboardInterrupt):
+                drink.move_cup_left(15)
+        motor.move.assert_called_once()
+        self.assertEqual(motor.move.call_args.kwargs['steps'], 15)
+        self.assertEqual(motor.move.call_args.kwargs['direction'], 'ccw')
+        self.assertAlmostEqual(motor.move.call_args.kwargs['step_delay'], .015)
+        motor.close.assert_called_once()

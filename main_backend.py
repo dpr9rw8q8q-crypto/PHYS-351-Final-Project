@@ -4,7 +4,7 @@ import sys
 import threading
 import time
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import isfinite
 from queue import Empty, Queue
 
@@ -14,8 +14,9 @@ from components.LIS3DH_SPI import CS_PIN, LIS3DH, validate_cs
 from components.RGB import (
     BUTTON_PIN, RGB_ACTIVE_HIGH, RGB_BLUE_PIN, RGB_GREEN_PIN, RGB_RED_PIN, RGBLight,
 )
-from components.pins import check_pin_assignments, expander
-from components.servo_motor import SolenoidValve
+from components.pins import check_pin_assignments, expander, require_pi
+from components.valve import SolenoidValve
+from components.servo import Servo, SERVO_PIN, REST_ANGLE, ANGLE, SETTLE_SECONDS, angle_to_duty
 from components.stepper_motor import STEPPER_PINS, STEPPER_SLEEP_PIN, StepperMotor
 from tools.component_feedback import ComponentFeedback
 from tools.order_progress import update_stage
@@ -44,6 +45,10 @@ class Settings:
     sensor_trig: int = HCSR04_TRIG_PIN
     sensor_echo: int = HCSR04_ECHO_PIN
     dc_pin: object = DC_PWM_PIN
+    servo_pin: int = SERVO_PIN
+    servo_rest_angle: float = REST_ANGLE
+    servo_stir_angle: float = ANGLE
+    servo_settle_seconds: float = SETTLE_SECONDS
     stepper_pins: tuple = STEPPER_PINS
     stepper_sleep: object = STEPPER_SLEEP_PIN
 
@@ -95,7 +100,7 @@ def check_settings(settings):
     from components.LIS3DH_SPI import CLOCK_PIN, MOSI_PIN, MISO_PIN
     check_pin_assignments(rgb=(settings.rgb_red, settings.rgb_green, settings.rgb_blue, settings.rgb_button),
                           **valve_pins(settings), sensor_trigger=settings.sensor_trig,
-                          sensor_echo=settings.sensor_echo, dc_motor=settings.dc_pin,
+                          sensor_echo=settings.sensor_echo, dc_motor=settings.dc_pin, servo=settings.servo_pin,
                           stepper=(*settings.stepper_pins, settings.stepper_sleep),
                           accelerometer=(CLOCK_PIN, MOSI_PIN, MISO_PIN, settings.accelerometer_cs))
     validate_cs(settings.accelerometer_cs)
@@ -112,6 +117,11 @@ def check_settings(settings):
         if type(seconds) not in (int, float) or not isfinite(seconds) or seconds <= 0:
             raise ValueError("RGB flash, poll, and debounce times must be positive and finite.")
     check_conveyor_settings(settings)
+    require_pi(settings.servo_pin, 'MG996R servo')
+    angle_to_duty(settings.servo_rest_angle)
+    angle_to_duty(settings.servo_stir_angle)
+    if not isfinite(settings.servo_settle_seconds) or settings.servo_settle_seconds < 0:
+        raise ValueError('Servo settling time must be finite and nonnegative.')
 
 
 def check_conveyor_settings(settings):
@@ -123,8 +133,19 @@ def check_conveyor_settings(settings):
         raise ValueError("Conveyor direction must be cw or ccw.")
 
 
-def move_cup(settings, *, rgb=None, progress=True):
+def move_cup(settings, *, rgb=None, progress=True, steps=None, direction=None, phase=None):
     """Move the conveyor a fixed number of steps, then release its driver."""
+    # Keep the calibrated step rate when a call changes only the travel distance.
+    if steps is not None:
+        if type(steps) is not int or steps < 0:
+            raise ValueError("Conveyor steps must be a nonnegative integer.")
+        check_conveyor_settings(settings)
+        if steps == 0:
+            return phase
+        settings = replace(settings, conveyor_seconds=steps * settings.conveyor_seconds / settings.conveyor_steps,
+                           conveyor_steps=steps)
+    if direction is not None:
+        settings = replace(settings, conveyor_direction=direction)
     check_conveyor_settings(settings)
     if rgb is not None:
         rgb.show(settings.conveyor_color)
@@ -135,9 +156,13 @@ def move_cup(settings, *, rgb=None, progress=True):
     with ComponentFeedback() as components:
         motor = components.setup('Conveyor stepper', StepperMotor,
                                  pins=settings.stepper_pins, sleep_pin=settings.stepper_sleep)
+        # Restore the last coil phase after per-action setup/cleanup.
+        if phase is not None:
+            motor._phase = phase
         components.run('Conveyor stepper', motor.move, steps=settings.conveyor_steps,
                        step_delay=settings.conveyor_seconds / settings.conveyor_steps,
                        direction=settings.conveyor_direction)
+        return getattr(motor, "_phase", None)
 
 
 def calculate_recipe(settings, order):
@@ -164,10 +189,42 @@ class Drink:
         self.settings, self.recipe = settings, recipe
         self.stirring, self.progress, self.rgb = stirring, progress, rgb
         self.elapsed = 0
-        self.total = sum(recipe.values()) + (settings.stir_seconds if stirring else 0)
+        self._conveyor_phase = None
+        self._remaining_valves = dict(recipe)
+        self.stir_duration = settings.stir_seconds + 3 * settings.servo_settle_seconds
+        self.total = sum(recipe.values()) + (self.stir_duration if stirring and settings.stir_seconds > 0 else 0)
 
-    def dispense(self, liquid):
-        seconds = self.recipe[liquid]
+    def move_cup_right(self, step_num):
+        """Clockwise travel; step_num sets distance at the calibrated step rate."""
+        self._move_cup(step_num, "cw")
+
+    def move_cup_left(self, step_num):
+        """Counterclockwise travel; equal reverse steps nominally return the cup."""
+        self._move_cup(step_num, "ccw")
+
+    def _move_cup(self, step_num, direction):
+        self._conveyor_phase = move_cup(
+            self.settings, steps=step_num, direction=direction, phase=self._conveyor_phase,
+            rgb=self.rgb, progress=self.progress)
+
+    def dispense_water(self, seconds=None):
+        self.dispense("water", seconds)
+
+    def dispense_syrup1(self, seconds=None):
+        self.dispense("syrup1", seconds)
+
+    def dispense_syrup2(self, seconds=None):
+        self.dispense("syrup2", seconds)
+
+    def dispense(self, liquid, seconds=None):
+        """Use the recipe duration unless this call supplies an explicit duration."""
+        if liquid not in VALVE_NAMES:
+            raise ValueError("Choose water, syrup1, or syrup2.")
+        planned = self._remaining_valves.get(liquid, 0)
+        seconds = self.recipe[liquid] if seconds is None else seconds
+        check_seconds(seconds)
+        self.total += seconds - planned
+        self._remaining_valves[liquid] = 0
         if seconds <= 0:
             return
         if self.rgb is not None:
@@ -181,19 +238,57 @@ class Drink:
             components.run(VALVE_NAMES[liquid], valve.run, duration=seconds)
         self.elapsed += seconds
 
-    def stir(self):
-        if not self.stirring or self.settings.stir_seconds <= 0:
+    def stir(self, seconds=None, *, angle=None):
+        """Lift, stir for seconds, then stop the motor and return the lift to rest."""
+        seconds = self.settings.stir_seconds if seconds is None else seconds
+        angle = self.settings.servo_stir_angle if angle is None else angle
+        check_seconds(seconds)
+        angle_to_duty(angle)
+        duration = seconds + 3 * self.settings.servo_settle_seconds
+        if not self.stirring or seconds <= 0:
             return
         if self.rgb is not None:
             self.rgb.show(self.settings.stir_color)
         if self.progress:
-            update_progress("stirring", "Stirring your drink…", self.elapsed / self.total * 100,
-                            duration=self.settings.stir_seconds, end_percent=99, section="progress")
-        # The DC motor stirs; the stepper is reserved for the separate conveyor move.
+            update_progress("stirring", "Stirring your drink…", self.elapsed / max(self.total, self.elapsed + duration) * 100,
+                            duration=duration, end_percent=99, section="progress")
+        # Cleanup closes the DC motor first, then returns the servo to rest.
         with ComponentFeedback() as components:
+            lift = components.setup("Stirrer lift servo", Servo, pin=self.settings.servo_pin,
+                                    rest_angle=self.settings.servo_rest_angle,
+                                    settle_seconds=self.settings.servo_settle_seconds)
+            components.run("Stirrer lift servo", lift.move_to, angle=angle)
             dc = components.setup("DC stirrer", DCMotor, pin=self.settings.dc_pin)
             components.run("DC stirrer", dc.run, freq=self.settings.dc_frequency,
-                           dc=self.settings.dc_duty, duration=self.settings.stir_seconds)
+                           dc=self.settings.dc_duty, duration=seconds)
+
+    def move_servo(self, angle, seconds=0):
+        """Move the lift, hold for seconds, then return to rest and release it."""
+        angle_to_duty(angle)
+        check_seconds(seconds)
+        with ComponentFeedback() as components:
+            servo = components.setup("Stirrer lift servo", Servo, pin=self.settings.servo_pin,
+                                     rest_angle=self.settings.servo_rest_angle,
+                                     settle_seconds=self.settings.servo_settle_seconds)
+            components.run("Stirrer lift servo", servo.run, angle=angle, duration=seconds)
+
+    def run_dc_motor(self, seconds, *, duty=None):
+        """Run just the stirrer motor; use stir() when the lift must also move."""
+        check_seconds(seconds)
+        duty = self.settings.dc_duty if duty is None else duty
+        if type(duty) not in (int, float) or not isfinite(duty) or not 0 <= duty <= 100:
+            raise ValueError("Motor duty must be between 0 and 100.")
+        if seconds == 0:
+            return
+        with ComponentFeedback() as components:
+            motor = components.setup("DC stirrer", DCMotor, pin=self.settings.dc_pin)
+            components.run("DC stirrer", motor.run, freq=self.settings.dc_frequency,
+                           dc=duty, duration=seconds)
+
+
+def check_seconds(seconds):
+    if type(seconds) not in (int, float) or not isfinite(seconds) or seconds < 0:
+        raise ValueError("Duration must be finite and nonnegative.")
 
 
 @contextmanager

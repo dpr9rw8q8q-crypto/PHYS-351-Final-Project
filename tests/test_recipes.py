@@ -37,7 +37,7 @@ class RecipeTests(unittest.TestCase):
         observed = []
         def observe(seconds):
             observed.append((seconds, tuple(board.pins[n].value if n in board.pins else False for n in (5,6,7))))
-        with patch('components.pins._board', return_value=board), patch('components.servo_motor.sleep', side_effect=observe):
+        with patch('components.pins._board', return_value=board), patch('components.valve.sleep', side_effect=observe):
             valve_test.main(water_seconds=7.2, syrup1_seconds=2, syrup2_seconds=4,
                             beverage='syrup2', size='large', sweetness=25)
         self.assertEqual(observed, [(7.2, (True,False,False)), (1, (False,False,True))])
@@ -49,7 +49,7 @@ class RecipeTests(unittest.TestCase):
             board = DemoExpander()
             with ExitStack() as stack:
                 stack.enter_context(patch('components.pins._board', return_value=board))
-                sleep = stack.enter_context(patch('components.servo_motor.sleep', side_effect=KeyboardInterrupt if interrupted else None))
+                sleep = stack.enter_context(patch('components.valve.sleep', side_effect=KeyboardInterrupt if interrupted else None))
                 if interrupted:
                     with self.assertRaises(KeyboardInterrupt):
                         valve_test.main(target='syrup1', sweetness=50, syrup1_seconds=3)

@@ -12,7 +12,8 @@ function summary(){
     if(section==='making'){
         const choice=order(),water=settings.water_seconds[choice.size],syrup=choice.beverage==='water'?0:settings.syrup_seconds[choice.beverage]*choice.sugar/100;
         $('summary').textContent=`Water ${water.toFixed(2)} s · syrup ${syrup.toFixed(2)} s · stir ${settings.stir_seconds.toFixed(2)} s. Real valves and motors will run.`;
-    }else if(section==='conveyor')$('summary').textContent=`${settings.conveyor_steps} steps · ${settings.conveyor_seconds.toFixed(2)} s delay budget · ${settings.conveyor_direction}. Tune in Comp Test → Stepper / conveyor.`;
+    }else if(section==='servo')$('summary').textContent=`GPIO${settings.servo_pin} · ${settings.servo_rest_angle}° rest → ${settings.servo_stir_angle}° for ${settings.stir_seconds} s → rest. No DC motor.`;
+    else if(section==='conveyor')$('summary').textContent=`${settings.conveyor_steps} steps · ${settings.conveyor_seconds.toFixed(2)} s delay budget · ${settings.conveyor_direction}. Tune in Comp Test → Stepper / conveyor.`;
     else $('summary').textContent=section==='ultrasonic'?`TRIG GPIO${settings.sensor_trig} · ECHO GPIO${settings.sensor_echo}. Stops after detection; no other components run.`:'Shows leveling for at least 3 seconds, then ends on an in-range reading. No valves or motors run.';
 }
 function controls(){

@@ -27,6 +27,17 @@ Every complete drink includes water.
 DC MOTOR DRIVER PWM:
 GPIO4 (physical 7). External motor supply and suitable driver required.
 
+MG996R STIRRER LIFT SERVO:
+Orange signal -> native GPIO13 (physical pin 33), 50 Hz PWM.
+Red power -> external 5–6 V supply; brown -> common supply/Pi ground.
+The signal GPIO is not a power supply. Size the external supply for servo load.
+Rest 0 degrees, working +45 degrees, editable in main.py.
+Hold working angle throughout DC stirring, then return to rest before PWM cleanup.
+Lab calibration range is -83 to +75 degrees; verify movement on the mounted arm.
+Expander channel 13 is separate from native GPIO13.
+Test: Comp Test -> MG996R servo or python3 -m components.servo.
+Valve driver module is components/valve.py; components/servo.py is the MG996R.
+
 DRV8833 CONVEYOR STEPPER DRIVER:
 AIN1 -> expander 10, AIN2 -> 11, BIN1 -> 12, BIN2 -> 13.
 Sleep -> expander 14. Motor coils go to the driver outputs.
@@ -38,8 +49,8 @@ Tune with Comp Test -> Stepper / conveyor or python3 tests/conveyor_test.py.
 
 HC-SR04 (moved from GPIO20/21):
 VCC -> 5 V; GND -> shared ground.
-TRIG -> GPIO26 (physical 37); piscreen reserves GPIO22.
-ECHO -> GPIO27 (physical 13), THROUGH 5 V-to-3.3 V divider/level shifter.
+TRIG -> GPIO5 (physical 29); piscreen reserves GPIO22.
+ECHO -> GPIO6 (physical 31), THROUGH 5 V-to-3.3 V divider/level shifter.
 Never connect 5 V echo directly to a Pi input.
 
 LIS3DH HARDWARE SPI1 (replaces its old I2C wiring):
@@ -65,7 +76,7 @@ GPIO19/20/21 are on physical pins 35/38/40, outside the 26-pin screen header.
 Screen SPI0 pins stay separate from accelerometer SPI1.
 
 main.py, the website tester, and Comp Test use these assignments.
-The unchanged HCSR04 standalone default may differ: pass --trig 26 --echo 27.
+The unchanged HCSR04 standalone default may differ: pass --trig 5 --echo 6.
 RGB/button is used throughout the drink loop; the final on-screen Prepare action
 first checks live leveling using LIS3DH SPI1, then waits for a fresh physical
 button press. Level target (0,0,+1) g, tolerance ±0.15 g; minimum display 3 s.

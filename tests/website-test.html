@@ -6,8 +6,9 @@
 <main><p class="note">Real hardware · each test ends at its selected stage.</p><div id="modes">
 <button data-section="ultrasonic">Beginning · ultrasonic <small>Idle screen → detect a customer → intro</small></button>
 <button data-section="leveling">Accelerometer <small>Live leveling screen → confirm level</small></button>
-<button data-section="making">Making <small>Water + selected syrup → DC stirring → complete</small></button>
+<button data-section="making">Making <small>Water + syrup → servo + DC stirring → complete</small></button>
 <button data-section="conveyor">Conveyor stepper <small>Move cup → release motor → complete</small></button>
+<button data-section="servo">MG996R servo <small>Working angle → hold → return to rest</small></button>
 </div><div id="order" class="order" hidden>
 <label>Drink<select id="beverage"><option value="water">Water</option><option value="syrup1">Syrup 1</option><option value="syrup2">Syrup 2</option></select></label>
 <label>Cup size<select id="size"><option>small</option><option>medium</option><option>large</option></select></label>

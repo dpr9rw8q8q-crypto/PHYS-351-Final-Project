@@ -16,20 +16,21 @@ import website
 from components.pins import ExpanderPin, expander, check_pin_assignments
 from components.drivers.AW9523B import ADDRESS as EXPANDER_ADDRESS
 
-COMPONENTS = {'valve', 'dc', 'stepper', 'distance', 'rgb', 'acceleration', 'io', 'valves'}
-PIN_FIELDS = {'valve':['pin'], 'dc':['pin'], 'stepper':['a1','a2','b1','b2','sleep'],
+COMPONENTS = {'valve', 'dc', 'stepper', 'distance', 'rgb', 'acceleration', 'io', 'valves', 'servo'}
+PIN_FIELDS = {'valve':['pin'], 'servo':['pin'], 'dc':['pin'], 'stepper':['a1','a2','b1','b2','sleep'],
               'distance':['trig','echo'], 'rgb':['red','green','blue'], 'acceleration':['cs'], 'io':['pin'], 'valves':['water','syrup1','syrup2']}
 
 
 # Settings are translated here; hardware behavior and cleanup live in main().
 COMPONENT_MODULES = {
-    'valve': 'components.servo_motor', 'dc': 'components.DC_motor',
+    'valve': 'components.valve', 'servo': 'components.servo', 'dc': 'components.DC_motor',
     'stepper': 'components.stepper_motor', 'distance': 'components.HCSR04',
     'rgb': 'components.RGB', 'acceleration': 'components.LIS3DH_SPI',
     'io': 'components.pins', 'valves': 'tests.valve_test',
 }
 MAIN_OPTIONS = {
     'valve': {'duration': 'seconds'},
+    'servo': {'angle':'angle','duration':'seconds','rest_angle':'rest_angle','settle_seconds':'settle_seconds'},
     'dc': {'duration': 'seconds', 'freq': 'frequency', 'dc': 'duty'},
     'stepper': {'duration': 'seconds', 'steps': 'steps', 'direction': 'direction'},
     'distance': {},
@@ -41,12 +42,13 @@ MAIN_OPTIONS = {
 
 def component_defaults():
     """Build menu settings from the same constants as standalone components."""
-    from components import RGB, DC_motor, servo_motor
+    from components import RGB, DC_motor, valve, servo
     from components.LIS3DH_SPI import CS_PIN
     from main import SETTINGS
 
     assignments = {
-        'valve': {'pin': servo_motor.SOLENOID_PIN},
+        'valve': {'pin': valve.SOLENOID_PIN},
+        'servo': {'pin': SETTINGS.servo_pin},
         'dc': {'pin': DC_motor.DC_PWM_PIN},
         'stepper': dict(zip(PIN_FIELDS['stepper'], (*SETTINGS.stepper_pins, SETTINGS.stepper_sleep))),
         'distance': {'trig': SETTINGS.sensor_trig, 'echo': SETTINGS.sensor_echo},
@@ -68,6 +70,9 @@ def component_defaults():
                               pressed_color=RGB.RGB_PRESSED_COLOR, direction='cw', mode='pulse',
                               button=kind=='rgb', active_high=RGB.RGB_ACTIVE_HIGH if kind=='rgb' else True,
                               pins=pins)
+    defaults['servo'].update(seconds=SETTINGS.stir_seconds, angle=SETTINGS.servo_stir_angle,
+                             rest_angle=SETTINGS.servo_rest_angle, settle_seconds=SETTINGS.servo_settle_seconds,
+                             angle_min=servo.MIN_ANGLE, angle_max=servo.MAX_ANGLE)
     defaults['stepper'].update(seconds=SETTINGS.conveyor_seconds, steps=SETTINGS.conveyor_steps,
                                direction=SETTINGS.conveyor_direction)
     defaults['valves'].update(water_seconds=SETTINGS.water_seconds['small'],
@@ -110,6 +115,8 @@ def validate(data, *, preparing=False):
             raise ValueError('Expander address is fixed at 0x58.')
         if kind=='distance' and source!='gpio':
             raise ValueError('Ultrasonic trigger and echo require native BCM GPIO.')
+        if kind=='servo' and source!='gpio':
+            raise ValueError('MG996R servo requires a native BCM GPIO for 50 Hz PWM.')
         if kind=='acceleration':
             from components.LIS3DH_SPI import validate_cs
             if source!='gpio':
@@ -122,6 +129,11 @@ def validate(data, *, preparing=False):
     result['steps'] = number('steps',1,100000,200,True)
     if not preparing and kind=='dc' and result['pins']['pin']['type']=='expander' and result['duty'] not in (0,100):
         raise ValueError('Expander DC control supports 0% or 100%; use GPIO for PWM.')
+    if kind=='servo':
+        from components.servo import MIN_ANGLE, MAX_ANGLE, SETTLE_SECONDS
+        result['angle'] = number('angle',MIN_ANGLE,MAX_ANGLE,45)
+        result['rest_angle'] = number('rest_angle',MIN_ANGLE,MAX_ANGLE,0)
+        result['settle_seconds'] = number('settle_seconds',0,10,SETTLE_SECONDS)
     if kind=='valves':
         for key in ('water_seconds','syrup1_seconds','syrup2_seconds'):
             result[key] = number(key, 0, 99, 1)

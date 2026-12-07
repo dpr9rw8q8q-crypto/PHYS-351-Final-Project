@@ -11,6 +11,8 @@ from components.drivers.AW9523B import AW9523B
 from tools.demo_hardware import DemoExpander
 
 
+@unittest.skipUnless(hasattr(RGB.RGBLight, 'set_rgb'),
+                     'Legacy RGB dimming API was reverted; digital RGB behavior is tested separately.')
 class RGBDimmingTests(unittest.TestCase):
     def test_all_named_colors_mix_independent_currents_and_leave_other_pins_alone(self):
         board=DemoExpander()

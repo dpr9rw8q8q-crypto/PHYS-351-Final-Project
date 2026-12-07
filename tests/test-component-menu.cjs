@@ -97,21 +97,21 @@ async function main(){
         assert.equal(rgb.pins[name].address,0x58);
     }
     assert(get('settings').innerHTML.includes('Direct LED (LOW = on)'));
-    assert(get('settings').innerHTML.includes('<option value="orange"'));
-    assert(get('settings').innerHTML.includes('<option value="purple"'));
+    assert(get('settings').innerHTML.includes('<option value="red"'));
+    assert(get('settings').innerHTML.includes('<option value="blue"'));
     assert(!get('settings').querySelectorAll('[data-number]').some(button=>button.dataset.number==='seconds'));
     assert(get('settings').innerHTML.includes('until Stop'));
     const rgbHtml=get('settings').innerHTML;
     assert(rgbHtml.indexOf('data-number="button"')<rgbHtml.indexOf('Idle color'));
     assert(rgbHtml.indexOf('Idle color')<rgbHtml.indexOf('Pressed color'));
-    get('settings').querySelectorAll('[data-color]').find(select=>select.dataset.color==='color').onchange({target:{value:'orange'}});
+    get('settings').querySelectorAll('[data-color]').find(select=>select.dataset.color==='color').onchange({target:{value:'red'}});
     await flush();
-    assert.equal(requests.at(-1).data.color,'orange');
+    assert.equal(requests.at(-1).data.color,'red');
     assert.equal(requests.at(-1).data.pressed_color,defaults.rgb.pressed_color);
-    get('settings').querySelectorAll('[data-color]').find(select=>select.dataset.color==='pressed_color').onchange({target:{value:'purple'}});
+    get('settings').querySelectorAll('[data-color]').find(select=>select.dataset.color==='pressed_color').onchange({target:{value:'blue'}});
     await flush();
-    assert.equal(requests.at(-1).data.color,'orange');
-    assert.equal(requests.at(-1).data.pressed_color,'purple');
+    assert.equal(requests.at(-1).data.color,'red');
+    assert.equal(requests.at(-1).data.pressed_color,'blue');
     run("select('dc')");await flush();
     get('settings').querySelectorAll('[data-source]').find(button=>button.dataset.type==='expander').onclick();
     await flush();
