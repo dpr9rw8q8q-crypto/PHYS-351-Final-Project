@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
@@ -48,7 +49,7 @@ def launch(choice):
 def main():
     MenuHandler.selected=None
     website.PORT=8018
-    website.website_start(page='/tools/app-menu.html',handler_class=MenuHandler,
+    website.website_start(page=f'/tools/app-menu.html?v={time.time_ns()}',handler_class=MenuHandler,
                           app_mode=True,app_id='tea-app-menu')
     # Close the menu browser before opening the selected app, so it is unobscured.
     if MenuHandler.selected is not None:
