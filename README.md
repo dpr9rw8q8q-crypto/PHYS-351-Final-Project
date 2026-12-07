@@ -511,8 +511,8 @@ many engine frames JavaScript produces, and `draw … ms` is CPU time spent issu
 the latest canvas draw. These are not measured LCD refresh rates or GPU timings.
 If JS is near 60 FPS while the screen visibly updates once per second, the
 remaining bottleneck is downstream of the JS frame loop (browser/compositor/
-driver/display). Add `?stats=0` to hide it, or remove the `showStats` setting in
-canvas.html after troubleshooting. Use `?quality=pi&stats=1` for a Mac comparison.
+driver/display). The corner stats display is hidden by default. Add `?stats=1`
+when troubleshooting, or `?quality=pi&stats=1` for a Mac comparison.
 
 ### Continuous ultrasonic sensor test
 
