@@ -63,5 +63,12 @@ class Element {
     assert(!get('settings').querySelectorAll('[data-source]').length);
     assert(!get('settings').innerHTML.includes('0x18'));
     assert(get('settings').innerHTML.includes('Hardware SPI1'));
-    console.log('Calibration and SPI menu controls passed.');
+    run("update({running:true,prepared:false,status:'Running',acceleration:{x:0.012,y:-0.034,z:1.001}})");
+    assert.equal(get('accel-x').textContent,'+0.012 g');
+    assert.equal(get('accel-y').textContent,'-0.034 g');
+    assert.equal(get('accel-z').textContent,'+1.001 g');
+    assert.equal(get('stop').disabled,false);
+    run("update({running:false,prepared:true,status:'Stopped',acceleration:{x:0.012,y:-0.034,z:1.001}})");
+    assert.equal(get('accel-reading-state').textContent,'Last reading · test stopped');
+    console.log('Calibration and SPI menu controls, including live X/Y/Z, passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

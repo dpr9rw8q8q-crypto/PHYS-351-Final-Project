@@ -43,7 +43,8 @@ function colorBox(name,title,hint){
 }
 
 function render(){
-    let html=choice==='rgb'?'<h2 class="settings-heading">Pins</h2>':'';
+    let html=choice==='acceleration'?'<div class="live-axes" aria-live="polite">'+['x','y','z'].map(axis=>`<div>${axis.toUpperCase()}<strong id="accel-${axis}">—</strong></div>`).join('')+'</div><p class="note" id="accel-reading-state">Run Test to read live acceleration in g.</p>':'';
+    html+=choice==='rgb'?'<h2 class="settings-heading">Pins</h2>':'';
     html+=`<div class="grid ${choice==='rgb'?'rgb-pins-grid':''}">`;
     for(const [name,pin] of Object.entries(config.pins)){
         if(name==='button'&&!config.button)continue;
@@ -149,6 +150,14 @@ function update(state){
     uiError=false;
     running=state.running;prepared=state.prepared===true;$('status').textContent=state.status;
     lockControls();
+    if(choice==='acceleration'){
+        const sample=state.acceleration;
+        for(const axis of ['x','y','z']){
+            const value=sample?.[axis];
+            $('accel-'+axis).textContent=Number.isFinite(value)?(value>=0?'+':'')+value.toFixed(3)+' g':'—';
+        }
+        $('accel-reading-state').textContent=sample?(state.running?'Live acceleration · runs until Stop':'Last reading · test stopped'):'Run Test to read live acceleration in g.';
+    }
     latest=state.output||'No test yet.';
     const log=$('log-output'),nearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<50;
     log.textContent=latest;if(nearBottom)log.scrollTop=log.scrollHeight;

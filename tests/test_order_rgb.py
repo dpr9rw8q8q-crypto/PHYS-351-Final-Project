@@ -84,6 +84,7 @@ class OrderRGBTests(unittest.TestCase):
         events = []
         session = Mock()
         session.wait_for_order.return_value = dict(beverage='syrup1', size='medium', sugar=25)
+        session.wait_for_level.side_effect = lambda settings:events.append('leveled')
         session.wait_for_prepare_press.side_effect = lambda settings:events.append('confirmed')
         session.show_complete.side_effect = KeyboardInterrupt
         drink = Mock()
@@ -91,7 +92,7 @@ class OrderRGBTests(unittest.TestCase):
         drink.stir.side_effect = lambda:events.append('stir')
         @contextmanager
         def prepare(received_settings, recipe, *, rgb):
-            self.assertEqual(events, ['confirmed'])
+            self.assertEqual(events, ['leveled','confirmed'])
             self.assertIs(received_settings, settings)
             self.assertIs(rgb, session.rgb)
             self.assertEqual(recipe, {'water':8,'syrup1':.5,'syrup2':0})
@@ -102,10 +103,11 @@ class OrderRGBTests(unittest.TestCase):
             cls.return_value.__enter__.return_value = session
             cls.return_value.__exit__.return_value = False
             with self.assertRaises(KeyboardInterrupt): main.main()
+        session.wait_for_level.assert_called_once_with(settings)
         session.start_website.assert_called_once_with(settings)
         session.setup_rgb.assert_called_once_with(settings)
         session.wait_for_prepare_press.assert_called_once_with(settings)
-        self.assertEqual(events, ['confirmed','water','syrup1','syrup2','stir'])
+        self.assertEqual(events, ['leveled','confirmed','water','syrup1','syrup2','stir'])
         session.wait_for_customer.assert_called_once_with(settings)
         session.wait_for_begin.assert_called_once_with(settings)
         session.wait_for_order.assert_called_once_with(settings)

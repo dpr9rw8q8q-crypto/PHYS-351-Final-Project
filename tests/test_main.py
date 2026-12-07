@@ -87,6 +87,9 @@ class MainTests(unittest.TestCase):
 
         expected_error = RuntimeError if sensor_error or missing_echo or setup_failure is not None or run_failure is not None or cleanup_failure is not None else KeyboardInterrupt
         with ExitStack() as stack:
+            accelerometer = Mock()
+            accelerometer.read_acceleration.return_value = (0.0, 0.0, 1.0)
+            stack.enter_context(patch.object(app,'LIS3DH',return_value=accelerometer))
             stack.enter_context(patch.object(app,'Queue',OneOrder))
             stack.enter_context(patch.object(app,'RESULTS',saved))
             stack.enter_context(patch.object(app,'website_start',side_effect=site))
@@ -129,7 +132,7 @@ class MainTests(unittest.TestCase):
     def test_demo_executes_real_main_and_component_drivers(self):
         stages,_,sleep,gpio,board,_ = self.run_sequence(simulated=True)
         self.assertEqual([stage[0] for stage in stages],
-            ['idle','idle','ready','ready','queued','queued','water','syrup2','stirring','complete','idle','ready','ready','error'])
+            ['idle','idle','ready','ready','leveling','leveling','queued','queued','water','syrup2','stirring','complete','idle','ready','ready','error'])
         # Real StepperMotor.move executed 200 steps, rather than a copied demo sleep.
         self.assertEqual(sum(call.args == (.015,) for call in sleep.call_args_list),200)
         self.assertTrue(any(call.args == (8,) for call in sleep.call_args_list))

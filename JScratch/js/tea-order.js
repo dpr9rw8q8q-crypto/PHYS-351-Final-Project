@@ -55,8 +55,21 @@ async function pollTeaProgress() {
         const state = await response.json();
         const vars = ENGINE.variables;
         vars["Website section"] = state.section;
+        const level=state.leveling;
+        vars["Level active"] = state.stage === "leveling";
+        vars["Level status"] = level ? (level.leveled ? "Teamaker is Leveled" : "Teamaker is not leveled") : "";
+        for(const axis of ["x","y","z"]){
+            const value=level?.[axis];
+            vars["Level "+axis] = axis.toUpperCase()+": "+(Number.isFinite(value)?(value>=0?"+":"")+value.toFixed(3):"—")+" g";
+        }
+        vars["Progress heading text"] = level ? "Level the tea maker" : "A little magic in the making";
+        vars["Progress artwork"] = level ? "queued" : state.stage;
         vars["Progress stage"] = state.stage;
-        vars["Progress message"] = state.message;
+        vars["Progress message"] = level
+            ? (level.elapsed_seconds < level.required_seconds
+                ? "Checking level: "+level.elapsed_seconds.toFixed(1)+" / "+level.required_seconds.toFixed(1)+" s"
+                : "Waiting for a level reading…")
+            : state.message;
         vars["Progress percent"] = state.percent;
         vars["Progress busy"] = state.busy;
         vars["Customer id"] = state.customer_id || 0;

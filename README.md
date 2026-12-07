@@ -83,6 +83,8 @@ Customer presses Submit
         |
 Save and read the order
         |
+Show live leveling for 3 seconds; wait for an in-range reading
+        |
 Flash RGB faster and wait for physical button press
         |
 Dispense water and the selected syrup amount
@@ -107,6 +109,7 @@ adjustable together at the top of `main.py`, without long argument lists:
 machine.wait_for_customer(SETTINGS)
 order = machine.wait_for_order(SETTINGS)
 recipe = calculate_recipe(SETTINGS, order)
+machine.wait_for_level(SETTINGS)
 machine.wait_for_prepare_press(SETTINGS)
 with prepare_drink(SETTINGS, recipe, rgb=machine.rgb) as drink:
     drink.dispense("water")
@@ -116,7 +119,7 @@ with prepare_drink(SETTINGS, recipe, rgb=machine.rgb) as drink:
 ```
 
 The sequence is: set up RGB → start website → detect customer → wait for Begin
-Order → receive the selected drink → wait for the physical RGB button → dispense
+Order → receive the selected drink → check leveling → wait for the physical RGB button → dispense
 water and selected syrup → stir → show completion → repeat.
 
 `main_backend.py` handles calculations, website threading, customer detection,
@@ -180,6 +183,40 @@ Edit `startup_flash_seconds`, `prepare_flash_seconds`, RGB pin settings, and the
 physical confirmation press without operating real hardware. The standalone
 RGB component test keeps its existing immediate held/released color behavior.
 
+## Live leveling before preparation
+
+After the customer submits the drink options, `machine.wait_for_level(SETTINGS)`
+opens the SPI accelerometer and shows a dedicated JScratch leveling screen.
+It displays **Teamaker is Leveled** or **Teamaker is not leveled** above live
+X/Y/Z values in g. The RGB is green for an in-range sample and red otherwise.
+
+Editable settings in `main.py`:
+
+```python
+accelerometer_cs=23,
+level_target=(0.0, 0.0, 1.0),
+level_tolerance=0.15,
+level_seconds=3.0,
+level_interval=0.1,
+```
+
+X/Y must be between −0.15 and +0.15 g; Z must be between +0.85 and +1.15 g.
+The +1 g target includes gravity with the board's Z axis pointing up. The
+leveling screen runs for at least three seconds so the customer can see the
+check. After that, the **first current reading** within tolerance confirms the
+level. It does not require three consecutive seconds of level readings. If the
+reading is out of range after three seconds, checking continues until a valid
+reading arrives. Then SPI is closed, the physical RGB button starts flashing,
+and the normal button confirmation step begins. No valves or motors are set up
+until confirmation. Setup/read/cleanup errors stop the order instead of bypassing
+the check. Demo simulates the same check without connecting to SPI hardware.
+
+**Comp Test → Accelerometer** calls `components.LIS3DH_SPI.main(cs=...)` directly
+and runs until Stop. X/Y/Z appear live in three cards on the settings page,
+using the component's existing printed readings. Details retains the full log.
+Stop sends SIGINT, so the component's own cleanup closes CS and SPI. There is no
+second hardware-reading loop in Comp Test. `components/` is unchanged.
+
 ## Manual valve calibration
 
 Open **All Apps → Comp Test → Valve calibration**. Select the three driver pins,
@@ -228,8 +265,8 @@ is approximate. Standalone component defaults and Comp Test use this layout.
 
 `components/LIS3DH_SPI.py` is the accelerometer implementation. Comp Test uses
 its actual `main(cs=23)` loop. The old `components/LIS3DH.py` entry point forwards
-to this implementation too. The drink loop currently does not sample acceleration;
-future code should import `LIS3DH` from `components.LIS3DH_SPI`.
+to this implementation too. The drink loop uses this same driver during its leveling check.
+Other code can import `LIS3DH` from `components.LIS3DH_SPI`.
 
 1. Power off and move the sensor's SDA/SCL connections away from I2C GPIO2/3.
    Wire the four SPI signals in the table. VIN → 3.3 V and GND → shared ground.
@@ -429,7 +466,7 @@ The launcher now prefers an interpreter providing the lgpio-backed `RPi.GPIO` mo
 
 ### Physical items that code cannot establish
 
-The current main sequence uses HC-SR04, three valves, the DC motor, and the four-input stepper driver. RGB/button now provides the live order indication and physical start confirmation. LIS3DH has a component test but is not sampled by the drink loop. MCP3008 has no driver in this project. Existing circuit images may show older pin assignments; use the current constants and updated `Pin Connections.txt`.
+The current main sequence uses HC-SR04, three valves, the DC motor, and the four-input stepper driver. RGB/button now provides the live order indication and physical start confirmation. LIS3DH supplies the leveling check before physical start confirmation. MCP3008 has no driver in this project. Existing circuit images may show older pin assignments; use the current constants and updated `Pin Connections.txt`.
 
 For a DRV8833, the four-input stepping pattern matches its interface; it will not work unchanged with a STEP/DIR board. The [Adafruit DRV8833 board](https://learn.adafruit.com/adafruit-drv8833-dc-stepper-motor-driver-breakout-board/pinouts) has a 2.7–10.8 V motor supply range. Check motor winding current and current-limit configuration.
 

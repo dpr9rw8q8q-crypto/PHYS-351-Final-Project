@@ -2,7 +2,7 @@ const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/st
 const root=require('node:path').resolve(__dirname,'../JScratch');
 for(const fallback of [false,true]){
  const listeners={}; const target=name=>({addEventListener(type,fn){(listeners[name+type]??=[]).push(fn)},setPointerCapture(){}});
- let frame;const state={window:target('w'),canvas:target('c'),ENGINE:{variables:{'Gesture done':true}},SENSING:{keys:{}},requestAnimationFrame(fn){frame=fn},getMousePosition(p){state.position=p}};
+ let frame;const state={window:target('w'),canvas:target('c'),ENGINE:{variables:{'Gesture done':true}},SENSING:{keys:{}},requestRuntimeFrame(fn){frame=fn},getMousePosition(p){state.position=p}};
  if(!fallback)state.window.PointerEvent=function(){};
  vm.runInNewContext(fs.readFileSync(root+'/js/tea-pointer.js','utf8'),state);
  const emit=(type,data)=>{for(const fn of listeners[type]??[])fn({cancelable:true,preventDefault(){},stopImmediatePropagation(){},...data})};

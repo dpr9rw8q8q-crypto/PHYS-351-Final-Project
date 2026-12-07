@@ -63,7 +63,8 @@ Screen SPI0 pins stay separate from accelerometer SPI1.
 
 All component defaults and main.py match these assignments.
 RGB/button is used throughout the drink loop; the final on-screen Prepare action
-waits for a fresh physical button press. Acceleration remains a component test.
+first checks live leveling using LIS3DH SPI1, then waits for a fresh physical
+button press. Level target (0,0,+1) g, tolerance ±0.15 g; minimum display 3 s.
 Use rpi-lgpio on Pi 5; keep only one hardware app/test running at a time.
 Main settings: main.py. Helpers: main_backend.py.
 Calibration: Comp Test -> Valve calibration, or python3 valve_test.py.

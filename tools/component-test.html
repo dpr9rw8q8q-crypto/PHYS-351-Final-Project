@@ -9,6 +9,7 @@
 .scroll-control{width:32px;min-width:32px;padding:0;font-size:19px}
 #cancel{min-width:58px;background:#5e3540;padding:0 6px}.log-actions{display:flex;gap:8px;padding:4px 10px 8px;flex-shrink:0}.log-actions button{flex:1;margin:0!important;background:#8d3343}
 .color-boxes{margin-top:8px}main:has(.rgb-pins-grid){padding-top:6px;padding-bottom:6px}
+.live-axes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:6px}.live-axes>div{padding:6px;background:#102b2e;border:1px solid #426366;border-radius:8px;text-align:center;color:#a8c3be;font-size:12px}.live-axes strong{display:block;margin-top:4px;color:#edf8f4;font-size:21px;font-variant-numeric:tabular-nums}
 </style></head><body>
 <header><button id="back" hidden aria-label="Back to components">‹</button><strong id="title">Component Test</strong><button id="quit" aria-label="Close tester">×</button></header>
 <main><p id="hint">Real outputs · BCM GPIO numbers · motors/valves need drivers.</p><details class="note" id="expander-help"><summary>How to connect the AW9523 expander</summary>Power off before wiring. VIN → Pi 3.3 V (physical pin 1); GND → pin 6; SDA → GPIO2 (pin 3); SCL → GPIO3 (pin 5). INT/RST can stay disconnected. Enable I²C in raspi-config → Interface Options → I2C. Choose Expander (fixed address 0x58), select channel 0–15, then Run Test.</details><div id="menu"></div><fieldset id="settings" hidden></fieldset></main>

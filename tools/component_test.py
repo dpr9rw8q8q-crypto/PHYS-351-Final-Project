@@ -1,5 +1,6 @@
 """Touchscreen component tester. Outputs stay inactive in settings; Run activates the component."""
 import json
+import re
 from importlib import import_module
 from pathlib import Path
 import signal
@@ -320,7 +321,12 @@ class TestManager:
                 with self.log_path.open('rb') as log:
                     log.seek(max(0,self.log_path.stat().st_size-16000))
                     output = log.read().decode('utf-8',errors='replace')
-            return {'running':running,'status':state,'output':output,
+            acceleration = None
+            if self.selection is not None and self.selection['component'] == 'acceleration':
+                readings = re.findall(r'X:\s*([+-]?\d+\.\d+) g \| Y:\s*([+-]?\d+\.\d+) g \| Z:\s*([+-]?\d+\.\d+) g', output)
+                if readings:
+                    acceleration = dict(zip(('x','y','z'), map(float, readings[-1])))
+            return {'running':running,'status':state,'output':output,'acceleration':acceleration,
                     'prepared':self.selection is not None and not self.idle_error and not running}
 
     def close(self):

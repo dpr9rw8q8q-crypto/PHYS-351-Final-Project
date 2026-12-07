@@ -10,6 +10,7 @@ from queue import Empty, Queue
 
 from components.DC_motor import DC_PWM_PIN, DCMotor
 from components.HCSR04 import HCSR04, HCSR04_ECHO_PIN, HCSR04_TRIG_PIN
+from components.LIS3DH_SPI import CS_PIN, LIS3DH, validate_cs
 from components.RGB import (
     BUTTON_PIN, RGB_ACTIVE_HIGH, RGB_BLUE_PIN, RGB_GREEN_PIN, RGB_RED_PIN, RGBLight,
 )
@@ -46,6 +47,13 @@ class Settings:
     stepper_pins: tuple = STEPPER_PINS
     stepper_sleep: object = STEPPER_SLEEP_PIN
 
+    # Leveling: gravity is included, so flat with Z pointing up is (0, 0, +1) g.
+    accelerometer_cs: int = CS_PIN
+    level_target: tuple = (0.0, 0.0, 1.0)
+    level_tolerance: float = 0.15
+    level_seconds: float = 3.0
+    level_interval: float = 0.1
+
     # Dispensing and stirring calibration.
     water_seconds: dict = field(default_factory=lambda: {"small": 4.0, "medium": 6.0, "large": 8.0})
     syrup_seconds: dict = field(default_factory=lambda: {"syrup1": 1.0, "syrup2": 1.0})
@@ -79,17 +87,23 @@ def valve_pins(settings):
 
 def check_settings(settings):
     # Reserve SPI1 signals and the accelerometer's CS even while it is not sampled.
-    from components.LIS3DH_SPI import CLOCK_PIN, MOSI_PIN, MISO_PIN, CS_PIN
+    from components.LIS3DH_SPI import CLOCK_PIN, MOSI_PIN, MISO_PIN
     check_pin_assignments(rgb=(settings.rgb_red, settings.rgb_green, settings.rgb_blue, settings.rgb_button),
                           **valve_pins(settings), sensor_trigger=settings.sensor_trig,
                           sensor_echo=settings.sensor_echo, dc_motor=settings.dc_pin,
                           stepper=(*settings.stepper_pins, settings.stepper_sleep),
-                          accelerometer=(CLOCK_PIN, MOSI_PIN, MISO_PIN, CS_PIN))
+                          accelerometer=(CLOCK_PIN, MOSI_PIN, MISO_PIN, settings.accelerometer_cs))
+    validate_cs(settings.accelerometer_cs)
+    if len(settings.level_target) != 3 or any(not isfinite(value) for value in settings.level_target):
+        raise ValueError("Level target must contain three finite g values.")
+    if not isfinite(settings.level_seconds) or settings.level_seconds < 3:
+        raise ValueError("Level screen time must be at least 3 seconds.")
     for seconds in (*settings.water_seconds.values(), *settings.syrup_seconds.values(), settings.stir_seconds):
         if type(seconds) not in (int, float) or not isfinite(seconds) or seconds < 0:
             raise ValueError("Valve and stir times must be finite and nonnegative.")
     for seconds in (settings.startup_flash_seconds, settings.prepare_flash_seconds,
-                    settings.button_poll_seconds, settings.button_debounce_seconds):
+                    settings.button_poll_seconds, settings.button_debounce_seconds,
+                    settings.level_tolerance, settings.level_interval):
         if type(seconds) not in (int, float) or not isfinite(seconds) or seconds <= 0:
             raise ValueError("RGB flash, poll, and debounce times must be positive and finite.")
     if type(settings.stir_steps) is not int or settings.stir_steps <= 0:
@@ -334,6 +348,33 @@ class Session:
                 return json.loads(RESULTS.read_text(encoding="utf-8"))
             except Empty:
                 continue
+
+    def wait_for_level(self, settings):
+        """Show leveling for three seconds, then accept the first in-range sample."""
+        started = time.monotonic()
+        initial = dict(x=None, y=None, z=None, leveled=False, elapsed_seconds=0,
+                       required_seconds=settings.level_seconds)
+        update_progress("leveling", "Reading accelerometer…", section="progress", leveling=initial)
+        with ComponentFeedback() as components:
+            sensor = components.setup("Accelerometer", LIS3DH, cs=settings.accelerometer_cs)
+            while True:
+                self.check_website()
+                values = components.run("Accelerometer", sensor.read_acceleration)
+                if len(values) != 3 or any(not isfinite(value) for value in values):
+                    raise ValueError("Accelerometer returned invalid X/Y/Z readings.")
+                now = time.monotonic()
+                leveled = all(abs(value - target) <= settings.level_tolerance + 1e-9
+                              for value, target in zip(values, settings.level_target))
+                elapsed = now - started
+                self.rgb.show("green" if leveled else "red")
+                data = dict(zip(("x", "y", "z"), values))
+                data.update(leveled=leveled, elapsed_seconds=elapsed, required_seconds=settings.level_seconds)
+                update_progress("leveling", "Teamaker is Leveled" if leveled else "Teamaker is not leveled",
+                                min(100, elapsed / settings.level_seconds * 100),
+                                section="progress", leveling=data)
+                if leveled and elapsed >= settings.level_seconds:
+                    return
+                time.sleep(settings.level_interval)
 
     def wait_for_prepare_press(self, settings):
         self.rgb.flash(settings.prepare_flash_seconds)

@@ -28,6 +28,8 @@ def main():
          patch("components.HCSR04.open_header_chip", side_effect=lambda lg: lg.gpiochip_open(0)), \
          patch("components.HCSR04.HCSR04.read_distance", side_effect=cycle((0.8, 0.1))), \
          patch("components.RGB.RGBLight.is_pressed", side_effect=cycle((False, True, True, True, True, True, True, True, True, True))), \
+         patch("components.LIS3DH_SPI.LIS3DH.setup_pins"), \
+         patch("components.LIS3DH_SPI.LIS3DH.read_acceleration", return_value=(0.0, 0.0, 1.0)), \
          patch.object(backend, "update_progress", side_effect=show_progress):
         controller.main()
 

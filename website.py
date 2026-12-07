@@ -32,10 +32,10 @@ RESULTS = ROOT / "JScratch" / "results.txt"
 # Shared by the main hardware loop and HTTP threads; no GPIO runs in a request.
 PROGRESS_LOCK = threading.Lock()
 PROGRESS = {"section":"idle", "stage":"idle", "message":"Waiting for a customer", "customer_id":0, "percent":0,
-            "demo":False, "busy":False, "duration":0, "end_percent":0, "started":0}
+            "leveling":None, "demo":False, "busy":False, "duration":0, "end_percent":0, "started":0}
 
 
-def update_progress(stage, message, percent=0, *, busy=True, duration=0, end_percent=None, customer=False, section=None, demo=None):
+def update_progress(stage, message, percent=0, *, busy=True, duration=0, end_percent=None, customer=False, section=None, demo=None, leveling=None):
     with PROGRESS_LOCK:
         if demo is not None:
             PROGRESS["demo"] = demo
@@ -43,7 +43,7 @@ def update_progress(stage, message, percent=0, *, busy=True, duration=0, end_per
             PROGRESS["customer_id"] += 1
         if section is None:
             section = {"idle":"idle", "ready":"ordering", "complete":"complete"}.get(stage, "progress")
-        PROGRESS.update(section=section, stage=stage, message=message, percent=percent, busy=busy,
+        PROGRESS.update(leveling=leveling, section=section, stage=stage, message=message, percent=percent, busy=busy,
                         duration=duration, end_percent=percent if end_percent is None else end_percent,
                         started=time.monotonic())
 
@@ -56,7 +56,7 @@ def get_progress():
         state["percent"] += (state["end_percent"] - state["percent"]) * fraction
     if state["demo"]:
         state["message"] = "DEMO · " + state["message"]
-    return {key:state[key] for key in ("section", "stage", "message", "percent", "busy", "customer_id")}
+    return {key:state[key] for key in ("section", "stage", "message", "percent", "busy", "customer_id", "leveling")}
 
 
 class OrderRequestHandler(SimpleHTTPRequestHandler):

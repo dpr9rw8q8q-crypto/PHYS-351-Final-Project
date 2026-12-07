@@ -24,6 +24,13 @@ SETTINGS = Settings(
     sensor_trig=22,
     sensor_echo=27,
 
+    # Hardware SPI1 accelerometer: level target in g, including gravity on Z.
+    accelerometer_cs=23,
+    level_target=(0.0, 0.0, 1.0),
+    level_tolerance=0.15,
+    level_seconds=3.0,
+    level_interval=0.1,
+
     # Motors.
     dc_pin=4,
     stepper_pins=(expander(10), expander(11), expander(12), expander(13)),
@@ -67,7 +74,10 @@ def main():
             order = machine.wait_for_order(SETTINGS)
             recipe = calculate_recipe(SETTINGS, order)
 
-            # After on-screen Prepare Order, wait for the physical RGB button.
+            # Show live leveling for at least three seconds, then confirm an in-range reading.
+            machine.wait_for_level(SETTINGS)
+
+            # Then wait for a fresh press of the physical RGB button.
             machine.wait_for_prepare_press(SETTINGS)
 
             with prepare_drink(SETTINGS, recipe, rgb=machine.rgb) as drink:
