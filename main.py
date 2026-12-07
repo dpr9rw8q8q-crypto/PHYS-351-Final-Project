@@ -14,13 +14,16 @@ SETTINGS = Settings(
     prepare_flash_seconds=0.5,
     button_poll_seconds=0.005,
     button_debounce_seconds=0.02,
-
+    # Solenoid Valve pins.
     water_pin=expander(5),
     syrup1_pin=expander(6),
     syrup2_pin=expander(7),
+    # Ultrasonic sensor pins.
     sensor_trig=22,
     sensor_echo=27,
+    # DC motor pins.
     dc_pin=4,
+    # Stepper motor pins and sleep pin.
     stepper_pins=(expander(10), expander(11), expander(12), expander(13)),
     stepper_sleep=expander(14),
 
