@@ -1,0 +1,67 @@
+// Exercise calibration controls and SPI selection without accessing GPIO.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const {execFileSync} = require('node:child_process');
+const path = require('node:path');
+const root = path.join(__dirname, '..');
+const defaults = JSON.parse(execFileSync('python3', ['-c', 'import json; from tools.component_test import component_defaults; print(json.dumps(component_defaults()))'], {cwd:root, encoding:'utf8'}));
+class Element {
+    constructor() { this.children=[]; this.dataset={}; this.hidden=false; }
+    set innerHTML(html) {
+        this.html=html;
+        this.buttons=[...html.matchAll(/<(?:button|select)\b([^>]*)>/g)].map(match=>{
+            const button=new Element();
+            for (const [,key,value] of match[1].matchAll(/data-([\w-]+)="([^"]*)"/g)) button.dataset[key]=value;
+            return button;
+        });
+    }
+    get innerHTML() { return this.html; }
+    append(child) { this.children.push(child); }
+    querySelectorAll(selector) {
+        const name=selector.match(/^\[data-(.+)\]$/)?.[1];
+        return name?this.buttons.filter(button=>name in button.dataset):this.children;
+    }
+}
+(async()=>{
+    const elements=new Map(), requests=[];
+    const get=id=>{ if (!elements.has(id)) elements.set(id,new Element()); return elements.get(id); };
+    const context=vm.createContext({window:{componentTestDefaults:defaults},
+        document:{getElementById:get,createElement:()=>new Element()},setInterval:()=>{},
+        fetch:async(url,options)=>{
+            requests.push({url,data:JSON.parse(options.body)});
+            return {ok:true,status:200,json:async()=>({running:false,prepared:true,status:'Ready'})};
+        }});
+    const run=code=>vm.runInContext(code,context);
+    const flush=()=>new Promise(resolve=>setImmediate(resolve));
+    const option=(name,value)=>get('settings').querySelectorAll('[data-option]').find(b=>b.dataset.option===name&&b.dataset.value===value);
+    vm.runInContext(fs.readFileSync(path.join(root,'tools/component-test.js'),'utf8'),context);
+    assert.equal(get('menu').children.length,8);
+    run("select('valves')"); await flush();
+    assert.deepEqual(Object.keys(requests.at(-1).data.pins),['water','syrup1','syrup2']);
+    assert.deepEqual(Object.values(requests.at(-1).data.pins).map(p=>p.number),[5,6,7]);
+    option('size','large').onclick(); await flush();
+    assert.equal(requests.at(-1).data.water_seconds,defaults.valves.water_times.large);
+    const largeWater=requests.at(-1).data.water_seconds;
+    option('sweetness','25').onclick(); await flush();
+    assert.equal(requests.at(-1).data.sweetness,25);
+    assert.equal(requests.at(-1).data.water_seconds,largeWater);
+    run("openKeys('water_seconds',false); value='7.25'");
+    get('key-done').onclick(); await flush();
+    assert.equal(requests.at(-1).data.water_seconds,7.25);
+    option('size','small').onclick(); await flush();
+    option('size','large').onclick(); await flush();
+    assert.equal(requests.at(-1).data.water_seconds,7.25);
+    option('target','syrup2').onclick(); await flush();
+    await get('start').onclick();
+    assert.equal(requests.at(-1).url,'/api/test/start');
+    assert.equal(requests.at(-1).data.target,'syrup2');
+    assert.equal(requests.at(-1).data.sweetness,25);
+    run("select('acceleration')"); await flush();
+    assert.deepEqual(Object.keys(requests.at(-1).data.pins),['cs']);
+    assert.equal(requests.at(-1).data.pins.cs.number,23);
+    assert(!get('settings').querySelectorAll('[data-source]').length);
+    assert(!get('settings').innerHTML.includes('0x18'));
+    assert(get('settings').innerHTML.includes('Hardware SPI1'));
+    console.log('Calibration and SPI menu controls passed.');
+})().catch(error=>{console.error(error);process.exitCode=1;});

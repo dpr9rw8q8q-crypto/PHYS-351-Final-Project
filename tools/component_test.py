@@ -14,17 +14,17 @@ import website
 from components.pins import ExpanderPin, expander, check_pin_assignments
 from components.drivers.AW9523B import ADDRESS as EXPANDER_ADDRESS
 
-COMPONENTS = {'valve', 'dc', 'stepper', 'distance', 'rgb', 'acceleration', 'io'}
+COMPONENTS = {'valve', 'dc', 'stepper', 'distance', 'rgb', 'acceleration', 'io', 'valves'}
 PIN_FIELDS = {'valve':['pin'], 'dc':['pin'], 'stepper':['a1','a2','b1','b2','sleep'],
-              'distance':['trig','echo'], 'rgb':['red','green','blue'], 'acceleration':[], 'io':['pin']}
+              'distance':['trig','echo'], 'rgb':['red','green','blue'], 'acceleration':['cs'], 'io':['pin'], 'valves':['water','syrup1','syrup2']}
 
 
 # Settings are translated here; hardware behavior and cleanup live in main().
 COMPONENT_MODULES = {
     'valve': 'components.servo_motor', 'dc': 'components.DC_motor',
     'stepper': 'components.stepper_motor', 'distance': 'components.HCSR04',
-    'rgb': 'components.RGB', 'acceleration': 'components.LIS3DH',
-    'io': 'components.pins',
+    'rgb': 'components.RGB', 'acceleration': 'components.LIS3DH_SPI',
+    'io': 'components.pins', 'valves': 'valve_test',
 }
 MAIN_OPTIONS = {
     'valve': {'duration': 'seconds'},
@@ -32,14 +32,16 @@ MAIN_OPTIONS = {
     'stepper': {'duration': 'seconds', 'steps': 'steps', 'direction': 'direction'},
     'distance': {},
     'rgb': {'active_high': 'active_high', 'idle_color': 'color', 'pressed_color': 'pressed_color'},
-    'acceleration': {'address': 'address'},
+    'acceleration': {},
+    'valves': {key: key for key in ('water_seconds','syrup1_seconds','syrup2_seconds','beverage','size','sweetness','target')},
     'io': {'duration': 'seconds', 'mode': 'mode'},
 }
 
 def component_defaults():
     """Build menu settings from the same constants as standalone components."""
     from components import RGB, DC_motor, HCSR04, servo_motor, stepper_motor
-    from components.LIS3DH import ADDRESS as ACCELEROMETER_ADDRESS
+    from components.LIS3DH_SPI import CS_PIN
+    from main import SETTINGS
 
     assignments = {
         'valve': {'pin': servo_motor.SOLENOID_PIN},
@@ -48,7 +50,8 @@ def component_defaults():
         'distance': {'trig': HCSR04.HCSR04_TRIG_PIN, 'echo': HCSR04.HCSR04_ECHO_PIN},
         'rgb': {'red': RGB.RGB_RED_PIN, 'green': RGB.RGB_GREEN_PIN,
                 'blue': RGB.RGB_BLUE_PIN, 'button': RGB.BUTTON_PIN},
-        'acceleration': {},
+        'acceleration': {'cs': CS_PIN},
+        'valves': {'water': SETTINGS.water_pin, 'syrup1': SETTINGS.syrup1_pin, 'syrup2': SETTINGS.syrup2_pin},
         'io': {'pin': expander(0)},
     }
     defaults = {}
@@ -59,10 +62,15 @@ def component_defaults():
                           'number': assignment.number if isinstance(assignment, ExpanderPin) else assignment,
                           'address': EXPANDER_ADDRESS}
         defaults[kind] = dict(component=kind, seconds=3, duty=100 if kind=='dc' and pins['pin']['type']=='expander' else 50, frequency=100, steps=200,
-                              address=ACCELEROMETER_ADDRESS, color=RGB.RGB_IDLE_COLOR,
+                              color=RGB.RGB_IDLE_COLOR,
                               pressed_color=RGB.RGB_PRESSED_COLOR, direction='cw', mode='pulse',
                               button=kind=='rgb', active_high=RGB.RGB_ACTIVE_HIGH if kind=='rgb' else True,
                               pins=pins)
+    defaults['valves'].update(water_seconds=SETTINGS.water_seconds['small'],
+                              syrup1_seconds=SETTINGS.syrup_seconds['syrup1'],
+                              syrup2_seconds=SETTINGS.syrup_seconds['syrup2'],
+                              water_times=dict(SETTINGS.water_seconds), beverage='syrup1',
+                              size='small', sweetness=50, target='drink')
     defaults['rgb']['colors'] = list(RGB.RGBLight.COLORS)
     return defaults
 
@@ -98,6 +106,11 @@ def validate(data, *, preparing=False):
             raise ValueError('Expander address is fixed at 0x58.')
         if kind=='distance' and source!='gpio':
             raise ValueError('Ultrasonic trigger and echo require native BCM GPIO.')
+        if kind=='acceleration':
+            from components.LIS3DH_SPI import validate_cs
+            if source!='gpio':
+                raise ValueError('Hardware SPI requires a native BCM chip-select pin.')
+            validate_cs(n)
         result['pins'][name] = {'type':source,'number':n,'address':address}
     check_pin_assignments(**{name:pin_assignment(item) for name,item in result['pins'].items()})
     result['duty'] = number('duty',0,100,50)
@@ -105,7 +118,15 @@ def validate(data, *, preparing=False):
     result['steps'] = number('steps',1,1000,200,True)
     if not preparing and kind=='dc' and result['pins']['pin']['type']=='expander' and result['duty'] not in (0,100):
         raise ValueError('Expander DC control supports 0% or 100%; use GPIO for PWM.')
-    result['address'] = number('address',24,25,24,True)
+    if kind=='valves':
+        for key in ('water_seconds','syrup1_seconds','syrup2_seconds'):
+            result[key] = number(key, 0, 99, 1)
+        result['sweetness'] = number('sweetness',0,100,50,True)
+        result['size'] = data.get('size','small')
+        result['beverage'] = data.get('beverage','syrup1')
+        result['target'] = data.get('target','drink')
+        if result['size'] not in ('small','medium','large') or result['beverage'] not in ('water','syrup1','syrup2') or result['target'] not in ('drink','water','syrup1','syrup2') or result['sweetness'] not in (0,25,50,75,100):
+            raise ValueError('Choose a valid cup size, syrup, sweetness, and test target.')
     from components.RGB import RGBLight, RGB_IDLE_COLOR, RGB_PRESSED_COLOR
     result['color'] = data.get('color',RGB_IDLE_COLOR)
     result['pressed_color'] = data.get('pressed_color',RGB_PRESSED_COLOR)
@@ -138,7 +159,9 @@ def input_assignments(data):
 def output_assignments(data):
     """Return only outputs: never drive echo, button, read-input, or I2C pins."""
     kind = data['component']
-    if kind == 'distance':
+    if kind == 'acceleration':
+        names = []  # SPI driver owns the bus/CS; never hold chip select LOW here.
+    elif kind == 'distance':
         names = ['trig']
     elif kind == 'io' and data['mode'] == 'read':
         names = []

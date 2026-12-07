@@ -1,5 +1,6 @@
 """Exercise one shared order sequence with real drivers in demo and named failures."""
 import ast
+from itertools import cycle
 from contextlib import ExitStack
 import json
 from pathlib import Path
@@ -11,7 +12,8 @@ from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-import main as app
+import main as entry
+import main_backend as app
 import demo
 from tools.demo_hardware import DemoGPIO, DemoExpander
 
@@ -104,10 +106,13 @@ class MainTests(unittest.TestCase):
                 stack.enter_context(patch.object(demo,'DemoExpander',return_value=board))
                 stack.enter_context(patch.object(demo,'update_progress',side_effect=report))
             else:
+                rgb = Mock()
+                rgb.is_pressed.side_effect = cycle((False, True, True, True))
+                stack.enter_context(patch.object(app, 'RGBLight', return_value=rgb))
                 stack.enter_context(patch.multiple(app,HCSR04=Sensor,SolenoidValve=Device,
-                    DCMotor=Device,StepperMotor=Device,expander=lambda value:value))
+                    DCMotor=Device,StepperMotor=Device))
             with self.assertRaises(expected_error) as raised:
-                (demo.main if simulated else app.main)()
+                (demo.main if simulated else entry.main)()
         self.assertEqual(len(callbacks),1)
         if sensor_error or missing_echo:
             saved.read_text.assert_not_called()
@@ -123,13 +128,14 @@ class MainTests(unittest.TestCase):
     def test_demo_executes_real_main_and_component_drivers(self):
         stages,_,sleep,gpio,board,_ = self.run_sequence(simulated=True)
         self.assertEqual([stage[0] for stage in stages],
-            ['idle','idle','ready','ready','queued','water','syrup2','sugar','stirring','complete','idle','ready','ready'])
+            ['idle','idle','ready','ready','queued','queued','water','syrup2','stirring','complete','idle','ready','ready','error'])
         # Real StepperMotor.move executed 200 steps, rather than a copied demo sleep.
         self.assertEqual(sum(call.args == (.015,) for call in sleep.call_args_list),200)
         self.assertTrue(any(call.args == (8,) for call in sleep.call_args_list))
         self.assertEqual(gpio.levels,{})
-        self.assertEqual(len(board.pins),4)
-        self.assertTrue(all(not pin.value for pin in board.pins.values()))
+        self.assertEqual(len(board.pins),12)
+        self.assertTrue(all(not board.get_pin(n).value for n in (5,6,7,10,11,12,13,14)))
+        self.assertTrue(all(board.get_pin(n).value for n in (1,2,3)))
         self.assertTrue(all(settings.get('demo') for stage,_,settings in stages if stage != 'water' and stage != 'syrup2' and stage != 'sugar'))
         complete = next(args[0] for stage,args,_ in stages if stage == 'complete')
         self.assertIn('No drink was dispensed',complete)
@@ -142,8 +148,8 @@ class MainTests(unittest.TestCase):
 
     def test_hardware_order_and_cleanup(self):
         stages,events,*_ = self.run_sequence()
-        self.assertEqual(events[:6],[('valve',0,8),('valve',2,2),('valve',3,1),('dc','start'),('stepper',200),('dc','stop')])
-        self.assertEqual(events[-6:],[('close',i) for i in (5,4,3,2,1,0)])
+        self.assertEqual(events[:5],[('valve',0,8),('valve',2,.5),('dc','start'),('stepper',200),('dc','stop')])
+        self.assertEqual(events[-5:],[('close',i) for i in (4,3,2,1,0)])
         self.assertIn('complete',[stage[0] for stage in stages])
 
     def test_plain_water_skips_syrups_and_sugar(self):
@@ -153,10 +159,10 @@ class MainTests(unittest.TestCase):
 
     def test_syrup1_timing(self):
         _,events,*_ = self.run_sequence(order={'beverage':'syrup1','sugar':25,'size':'medium'})
-        self.assertEqual([event for event in events if event[0]=='valve'],[('valve',0,6),('valve',1,1.5),('valve',3,.375)])
+        self.assertEqual([event for event in events if event[0]=='valve'],[('valve',0,6),('valve',1,.25)])
 
     def test_each_component_setup_failure_names_component_and_closes_partial_setup(self):
-        for index,name in enumerate(('Water valve','Syrup 1 valve','Syrup 2 valve','Sugar valve','DC stirrer','Stepper stirrer')):
+        for index,name in enumerate(('Water valve','Syrup 1 valve','Syrup 2 valve','DC stirrer','Stepper stirrer')):
             with self.subTest(component=name):
                 stages,events,_,_,_,error = self.run_sequence(setup_failure=index)
                 self.assertIn(name+' setup failed',str(error))
@@ -164,12 +170,12 @@ class MainTests(unittest.TestCase):
                 self.assertNotIn('complete',[stage[0] for stage in stages])
 
     def test_each_running_component_error_names_component_and_stops(self):
-        for index,name in enumerate(('Water valve','Syrup 1 valve','Syrup 2 valve','Sugar valve','DC stirrer','Stepper stirrer')):
+        for index,name in enumerate(('Water valve','Syrup 1 valve','Syrup 2 valve','DC stirrer','Stepper stirrer')):
             with self.subTest(component=name):
                 order={'beverage':'syrup1' if index==1 else 'syrup2','sugar':50,'size':'large'}
                 stages,events,_,_,_,error = self.run_sequence(order=order,run_failure=index)
                 self.assertIn(name+' operation failed',str(error))
-                self.assertEqual(events[-6:],[('close',i) for i in (5,4,3,2,1,0)])
+                self.assertEqual(events[-5:],[('close',i) for i in (4,3,2,1,0)])
                 self.assertNotIn('complete',[stage[0] for stage in stages])
                 self.assertIn(name,next(args[0] for stage,args,_ in stages if stage=='error'))
 
@@ -187,16 +193,16 @@ class MainTests(unittest.TestCase):
 
     def test_quit_during_dispensing_closes_outputs(self):
         stages,events,*_ = self.run_sequence(interrupted=True)
-        self.assertEqual(events[-6:],[('close',i) for i in (5,4,3,2,1,0)])
+        self.assertEqual(events[-5:],[('close',i) for i in (4,3,2,1,0)])
         self.assertNotIn('complete',[stage[0] for stage in stages])
 
     def test_cleanup_failure_still_closes_other_devices_and_prevents_completion(self):
-        stages, events, _, _, _, error = self.run_sequence(cleanup_failure=5)
+        stages, events, _, _, _, error = self.run_sequence(cleanup_failure=4)
         self.assertIn('Stepper stirrer cleanup failed', str(error))
-        self.assertEqual(events[-6:], [('close',i) for i in (5,4,3,2,1,0)])
+        self.assertEqual(events[-5:], [('close',i) for i in (4,3,2,1,0)])
         self.assertNotIn('complete', [stage[0] for stage in stages])
 
     def test_cleanup_failure_preserves_original_operation_error(self):
-        _, events, _, _, _, error = self.run_sequence(run_failure=0, cleanup_failure=5)
+        _, events, _, _, _, error = self.run_sequence(run_failure=0, cleanup_failure=4)
         self.assertIn('Water valve operation failed', str(error))
-        self.assertEqual(events[-6:], [('close',i) for i in (5,4,3,2,1,0)])
+        self.assertEqual(events[-5:], [('close',i) for i in (4,3,2,1,0)])

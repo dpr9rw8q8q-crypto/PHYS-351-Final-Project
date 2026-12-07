@@ -20,7 +20,7 @@ from tools.demo_hardware import DemoGPIO, DemoExpander, DemoLGPIO
 
 def settings(kind, source='gpio'):
     defaults={'valve':[21],'dc':[12],'stepper':[4,22,13,19,26], 'distance':[16,27],
-              'rgb':[6,16,20], 'acceleration':[], 'io':[0]}
+              'rgb':[6,16,20], 'acceleration':[23], 'io':[0], 'valves':[5,6,7]}
     return {'component':kind,'seconds':1,'active_high':True,'pins':{name:{'type':source,'number':number,'address':88}
         for name,number in zip(tester.PIN_FIELDS[kind],defaults[kind])}}
 
@@ -65,7 +65,7 @@ class ComponentTesterTests(unittest.TestCase):
                     sensor.last_pulse=.0015
                     return .25
                 stack.enter_context(patch('components.HCSR04.HCSR04.read_distance',autospec=True,side_effect=read_distance))
-                stack.enter_context(patch('components.LIS3DH.LIS3DH',return_value=acceleration))
+                stack.enter_context(patch('components.LIS3DH_SPI.LIS3DH',return_value=acceleration))
                 interrupt = KeyboardInterrupt if kind in ('rgb','distance','acceleration') else None
                 stack.enter_context(patch('time.sleep',side_effect=interrupt))
                 stack.enter_context(patch('components.RGB.sleep',side_effect=interrupt))
@@ -121,7 +121,7 @@ class IdleOutputTests(unittest.TestCase):
     def test_menu_claims_only_outputs_low_on_both_boards_and_releases_on_back(self):
         for kind in tester.COMPONENTS:
             for source in ('gpio', 'expander'):
-                if kind=='distance' and source=='expander':
+                if kind in ('distance','acceleration') and source=='expander':
                     continue
                 with self.subTest(kind=kind, source=source):
                     data=settings(kind)

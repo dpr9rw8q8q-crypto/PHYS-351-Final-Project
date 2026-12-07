@@ -5,3 +5,4 @@ lgpio  # Native timestamped ultrasonic echo edges; also used by rpi-lgpio.
 adafruit-blinka
 adafruit-circuitpython-aw9523
 smbus2
+adafruit-circuitpython-lis3dh

@@ -1,0 +1,117 @@
+"""RGB order indication, physical confirmation, and explicit main settings."""
+from contextlib import contextmanager
+from dataclasses import replace
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import main
+import main_backend as backend
+from tools.demo_hardware import DemoExpander
+
+
+class Clock:
+    def __init__(self): self.now = 0
+    def monotonic(self): return self.now
+    def sleep(self, seconds): self.now += seconds
+
+
+class OrderRGBTests(unittest.TestCase):
+    def test_flashing_uses_only_single_colors_and_stays_lit_at_both_rates(self):
+        board = DemoExpander()
+        clock = Clock()
+        with patch('components.pins._board', return_value=board), patch.object(backend.time, 'monotonic', clock.monotonic):
+            rgb = backend.OrderLight()
+            rgb.setup()
+            for interval in (1, .5):
+                clock.now = 0
+                rgb.flash(interval)
+                for moment, expected in ((0,'red'),(interval*.99,'red'),(interval,'blue'),(interval*2,'red')):
+                    clock.now = moment
+                    rgb.update()
+                    self.assertEqual(rgb.light._color, expected)
+                    # Common anode: exactly one cathode LOW means one lit color.
+                    self.assertEqual(sum(not board.get_pin(n).value for n in (1,2,3)), 1)
+            rgb.show('green')
+            clock.now += 100
+            rgb.update()
+            self.assertEqual(rgb.light._color, 'green')
+            rgb.close()
+        self.assertTrue(all(board.get_pin(n).value for n in (1,2,3)))
+
+    def test_held_and_bouncing_button_do_not_start_until_fresh_stable_press(self):
+        clock = Clock()
+        device = Mock()
+        # Held on arrival, then released, bouncing, released, finally held steadily.
+        device.is_pressed.side_effect = [True,True,False,True,False,True,True,True,True,True]
+        check = Mock()
+        with patch.object(backend, 'RGBLight', return_value=device), \
+             patch.object(backend.time, 'monotonic', clock.monotonic), \
+             patch.object(backend.time, 'sleep', clock.sleep):
+            rgb = backend.OrderLight()
+            rgb.flash(.5)
+            rgb.wait_for_press(check, poll_seconds=.01, debounce_seconds=.025)
+        self.assertGreaterEqual(device.is_pressed.call_count, 9)
+        self.assertEqual(check.call_count, device.is_pressed.call_count)
+
+    def test_website_failure_aborts_confirmation_and_closes_rgb(self):
+        device = Mock()
+        device.is_pressed.return_value = False
+        with patch.object(backend, 'RGBLight', return_value=device), patch.object(backend, 'update_progress'):
+            with self.assertRaisesRegex(RuntimeError, 'Website stopped'):
+                with backend.Session(main.SETTINGS) as session:
+                    session.setup_rgb(red=main.SETTINGS.rgb_red, green=main.SETTINGS.rgb_green,
+                                      blue=main.SETTINGS.rgb_blue, button=main.SETTINGS.rgb_button,
+                                      active_high=False)
+                    session.wait_for_prepare_press(flash_seconds=.5, poll_seconds=.005, debounce_seconds=.02)
+        device.close.assert_called_once()
+
+    def test_rgb_setup_failure_is_cleaned_up_before_website_start(self):
+        device = Mock()
+        device.setup_pins.side_effect = OSError('I2C fault')
+        with patch.object(backend, 'RGBLight', return_value=device), patch.object(backend, 'website_start') as website, \
+             patch.object(backend, 'update_progress'):
+            with self.assertRaisesRegex(OSError, 'I2C fault'):
+                with backend.Session(main.SETTINGS) as session:
+                    session.setup_rgb(red=1, green=2, blue=3, button=4, active_high=False)
+        device.close.assert_called_once()
+        website.assert_not_called()
+
+    def test_main_passes_adjustable_settings_and_confirms_before_hardware(self):
+        settings = replace(main.SETTINGS, water_seconds={'small':7,'medium':8,'large':9},
+                           syrup_seconds={'syrup1':2,'syrup2':3}, dc_duty=35,
+                           startup_flash_seconds=1.2, prepare_flash_seconds=.4)
+        events = []
+        session = Mock()
+        session.wait_for_order.return_value = dict(beverage='syrup1', size='medium', sugar=25)
+        session.wait_for_prepare_press.side_effect = lambda **kwargs:events.append('confirmed')
+        session.rgb.show.side_effect = lambda color:events.append(color)
+        session.show_complete.side_effect = KeyboardInterrupt
+        drink = Mock()
+        drink.dispense.side_effect = lambda liquid:events.append(liquid)
+        drink.stir.side_effect = lambda:events.append('stir')
+        @contextmanager
+        def prepare(**kwargs):
+            self.assertEqual(events, ['confirmed'])
+            self.assertEqual(kwargs['recipe'], {'water':8,'syrup1':.5,'syrup2':0})
+            self.assertEqual(kwargs['dc_duty'],35)
+            self.assertEqual(kwargs['water_pin'],settings.water_pin)
+            self.assertEqual(kwargs['stepper_pins'],settings.stepper_pins)
+            yield drink
+        with patch.object(main, 'SETTINGS', settings), patch.object(main, 'Session') as cls, \
+             patch.object(main, 'prepare_drink', side_effect=prepare):
+            cls.return_value.__enter__.return_value = session
+            cls.return_value.__exit__.return_value = False
+            with self.assertRaises(KeyboardInterrupt): main.main()
+        session.start_website.assert_called_once_with(flash_seconds=1.2)
+        session.wait_for_prepare_press.assert_called_once_with(flash_seconds=.4,poll_seconds=.005,debounce_seconds=.02)
+        self.assertEqual(events, ['confirmed',main.WATER_COLOR,'water',main.SYRUP1_COLOR,'syrup1',main.STIR_COLOR,'stir'])
+        session.wait_for_customer.assert_called_once_with(trig=settings.sensor_trig, echo=settings.sensor_echo,
+            distance=settings.customer_distance, clear_distance=settings.customer_clear, timeout=settings.sensor_timeout,
+            idle_seconds=settings.idle_seconds, flash_seconds=1.2)
+
+    def test_rgb_pin_conflicts_rejected_before_hardware(self):
+        with self.assertRaisesRegex(ValueError, 'conflict'):
+            backend.check_settings(replace(main.SETTINGS, water_pin=main.SETTINGS.rgb_red))

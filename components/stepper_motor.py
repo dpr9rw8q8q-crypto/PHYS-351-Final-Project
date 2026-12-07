@@ -11,11 +11,11 @@ from time import sleep
 from math import isfinite
 
 # Use BCM numbers or expander(0..15). Prefer Pi pins for faster stepping.
-STEPPER_AIN1_PIN = 4
-STEPPER_AIN2_PIN = 22
-STEPPER_BIN1_PIN = 13
-STEPPER_BIN2_PIN = 19
-STEPPER_SLEEP_PIN = 26
+STEPPER_AIN1_PIN = expander(10)
+STEPPER_AIN2_PIN = expander(11)
+STEPPER_BIN1_PIN = expander(12)
+STEPPER_BIN2_PIN = expander(13)
+STEPPER_SLEEP_PIN = expander(14)
 
 # Defines the GPIO pins for the stepper motor coils and sleep pin as constants.
 STEPPER_PINS = (

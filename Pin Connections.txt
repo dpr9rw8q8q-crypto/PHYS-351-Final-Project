@@ -3,85 +3,68 @@ Pi used: Andrew/Timothy IP: 100.91.125.241
 Pi Screen: https://special-watercress-61d.notion.site/3-5inch-RPi-Display-2a9108be7df181468273ebd1d8175039
 
 
-BOB-OMB — PI 5 PIN CONNECTIONS (matches current main.py)
-BCM GPIO identifiers are different from physical header positions.
-These are code settings, not confirmation of the actual wiring.
+BOB-OMB — PI 5 CONNECTIONS (photo layout, with new sensor GPIOs)
+BCM identifiers differ from physical header positions.
 
-MAIN SEQUENCE
-HC-SR04 trigger: BCM21 (physical 40).
-HC-SR04 echo: BCM20 (physical 38), through a 5 V -> 3.3 V level shifter/divider.
-DC stirrer signal: BCM12 (physical 32), to the external motor driver input.
-DRV8833 AIN1/AIN2/BIN1/BIN2: BCM4/22/13/19 (physical 7/15/33/35).
-DRV8833 sleep: BCM26 (physical 37). HIGH enables the driver.
-Water / syrup1 / syrup2 / sugar: AW9523B channels 0/1/2/3, address 0x58.
-AW9523B SDA: BCM2 (physical 3); SCL: BCM3 (physical 5).
-Do not connect HC-SR04 echo to BCM2: it is reserved for I2C.
+AW9523B, address 0x58:
+VIN -> Pi 3.3 V; GND -> Pi/shared ground.
+SDA -> GPIO2 (physical 3), SCL -> GPIO3 (physical 5).
 
-ULTRASONIC POWER
-HC-SR04 VCC -> appropriate 5 V supply, GND -> shared ground.
-Never connect its 5 V echo directly to the Pi's 3.3 V input.
-Standalone HCSR04 defaults now match main.py (BCM21/20).
-The Python timing is approximate on Linux; check measurements on the actual Pi.
+RGB BUTTON:
+Red/green/blue -> expander 1/2/3; switch -> expander 4.
+Common LED anode -> 3.3 V. Switch other contact -> GND.
+10 kΩ external pull-up from switch channel 4 to 3.3 V.
 
-STEPPER + DRV8833
-AOUT1/AOUT2 -> one verified motor coil pair; BOUT1/BOUT2 -> the other.
-Motor wire colors are not universal; identify each coil pair before wiring.
-DRV8833 VM supply must stay within the board rating (Adafruit board: 2.7–10.8 V).
-Do not apply 12 V simply because a NEMA17 motor is labelled 12 V.
-Check winding current and the driver's configured current limit.
-Standalone stepper defaults now match main.py.
-This code uses four H-bridge inputs, not a STEP/DIR driver interface.
+THREE SOLENOID DRIVER INPUTS:
+Water -> expander 5, syrup1 -> expander 6, syrup2 -> expander 7.
+Channel 8 is unused: there is no fourth/sugar valve.
+HIGH opens, LOW closes. Use external 3.3 V-compatible drivers,
+rated coil supplies, flyback protection, and shared ground.
+Never connect solenoid coils directly to GPIO/expander outputs.
+Cup size sets water seconds; sweetness sets selected syrup seconds.
+Every complete drink includes water.
 
-BRUSHED DC MOTOR + IRL640 STAGE
-BCM12 -> driver input; motor uses a suitable external supply.
-For a MOSFET stage: source -> ground, drain -> motor negative, motor positive -> supply.
-Use gate bias/pull-down and suitable flyback protection.
-IRL640 specified on-resistance is at 4/5 V gate drive, not 3.3 V.
-Verify the actual stage or use suitable gate-drive circuitry; software cannot prove this.
+DC MOTOR DRIVER PWM:
+GPIO4 (physical 7). External motor supply and suitable driver required.
 
-SOLENOID VALVES
-AW9523B channels are LOGIC SIGNALS to active-high, 3.3 V-compatible valve drivers.
-Coils need their rated external supply, suitable flyback protection, and shared ground.
-Never power coils directly from the expander or Pi GPIO.
-These HIGH/LOW solenoid outputs are not position control for a three-wire servo.
+DRV8833 STEPPER DRIVER:
+AIN1 -> expander 10, AIN2 -> 11, BIN1 -> 12, BIN2 -> 13.
+Sleep -> expander 14. Motor coils go to the driver outputs.
+Use a supply/current within the actual board and motor ratings.
+Expander I2C transfers add overhead to step timing.
 
-OPTIONAL COMPONENT TESTS (not part of the main drink sequence)
-RGB direct Adafruit #3350 defaults: AW9523 0x58 channels red=1, green=2, blue=3, button=4.
-LED common anode -> 3.3 V; color cathodes -> channels 1/2/3. LOW lights each color; HIGH turns it off.
-Switch contacts are separate: one -> GND; other -> channel 4.
-External 10 kΩ pull-up from channel 4 to 3.3 V is required; AW9523 has no internal pulls.
-The #3350 has built-in LED resistors. Do not connect a 5/6 V LED supply directly to this 3.3 V expander.
-Run python3 -m components.RGB: white when released, magenta when pressed; Ctrl+C stops.
-Channels 1/2/3 also overlap the main program's valve assignments; keep tests isolated from those loads.
-LIS3DH: I2C bus 1, SDA BCM2, SCL BCM3; address 0x18 or 0x19.
-LIS3DH optional interrupt defaults to BCM4 and conflicts with the stepper if enabled.
-The main program does not currently use RGB/button or acceleration readings.
+HC-SR04 (moved from GPIO20/21):
+VCC -> 5 V; GND -> shared ground.
+TRIG -> GPIO22 (physical 15).
+ECHO -> GPIO27 (physical 13), THROUGH 5 V-to-3.3 V divider/level shifter.
+Never connect 5 V echo directly to a Pi input.
 
-PI 5 SOFTWARE
-Use rpi-lgpio, imported as RPi.GPIO. Original RPi.GPIO is not the Pi 5 backend.
-Install requirements-pi.txt into a virtual environment created on the Pi.
-Enable I2C and log into the desktop for Chromium.
-Check the touchscreen's real GPIO reservations with GPIO diagnostics.
-GPIO busy must be resolved by correcting the conflict, not forcing a claim.
+LIS3DH HARDWARE SPI1 (replaces its old I2C wiring):
+VIN -> 3.3 V; GND -> shared ground.
+SCK/SCL -> GPIO21 (physical 40).
+SDI/SDA/MOSI -> GPIO20 (physical 38).
+SDO/MISO -> GPIO19 (physical 35); remove any SDO address strap.
+CS -> GPIO23 (physical 16); remove any CS-to-3.3 V strap.
+Interrupt pins unused. No I2C address is needed.
+Add dtoverlay=spi1-1cs to /boot/firmware/config.txt, then reboot.
+Confirm /dev/spidev1.0 exists. Leave overlay's CE0 GPIO18 unconnected.
+Keep touchscreen SPI0 configuration unchanged.
+Install requirements-pi.txt in a Pi-created Python environment.
+Test: python3 -m components.LIS3DH_SPI or Comp Test -> Accelerometer.
 
-
-TOUCHSCREEN PHYSICAL PINS 1–26 — PHOTO IDENTIFICATION
-The supplied photo shows a blue 3.5inch RPi Display PCB marked 480x320
-and XPT2046. Its appearance matches the LCDWIKI MPI3501-style SPI display.
-No unique SKU/revision is visible, so this identification is an inference;
-use the following manufacturer pinout only for a matching board:
+TOUCHSCREEN:
+The supplied display photo appeared to match LCDWIKI MPI3501-style hardware:
 https://lcdwiki.com/3.5inch_RPi_Display
+Its documented NC physical positions 3/5/7/8/10/12/13/15/16 correspond
+ to GPIO2/3/4/14/15/18/27/22/23. Confirm your exact PCB revision.
+Access covered pins using a breakout/stacking header.
+GPIO19/20/21 are on physical pins 35/38/40, outside the 26-pin screen header.
+Screen SPI0 pins stay separate from accelerometer SPI1.
 
-Screen NC header positions: 3,5,7,8,10,12,13,15,16.
-Their BCM GPIO numbers:      2,3,4,14,15,18,27,22,23.
-BCM2/3 are the shared I2C bus, not spare general outputs in this project.
-Current main.py already uses BCM4/22 (stepper) and BCM27 (echo).
-Remaining candidates in physical 1–26: 8/BCM14, 10/BCM15, 12/BCM18, 16/BCM23.
-BCM14/15 require any UART function on those pins to be disabled/not in use.
-Other overlays or attached devices can still claim any candidate.
-The display uses physical 11,18,19,21,22,23,24,26; do not repurpose them.
-Physically covered but electrically NC pins need a breakout/stacking header
-for access. Confirm the PCB model before using this conditional list.
-
-The standalone solenoid test uses BCM21 = physical pin 40, outside the
-screen connector. Physical pin 21 is BCM9 (screen touch SPI data), not BCM21.
+All component defaults and main.py match these assignments.
+RGB/button is used throughout the drink loop; the final on-screen Prepare action
+waits for a fresh physical button press. Acceleration remains a component test.
+Use rpi-lgpio on Pi 5; keep only one hardware app/test running at a time.
+Main settings: main.py. Helpers: main_backend.py.
+Calibration: Comp Test -> Valve calibration, or python3 valve_test.py.
+Calibrated durations must be copied into main.py; the test does not rewrite it.

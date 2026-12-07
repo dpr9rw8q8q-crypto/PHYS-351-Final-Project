@@ -11,7 +11,7 @@ from time import sleep
 from math import isfinite
 
 # BCM GPIO for PWM; expander(0..15) for full on/off only.
-DC_PWM_PIN = 12
+DC_PWM_PIN = 4
 
 
 class DCMotor:

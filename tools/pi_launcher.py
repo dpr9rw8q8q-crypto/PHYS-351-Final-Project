@@ -47,7 +47,7 @@ def choose_python(project, *, hardware=True):
         # Prefer an environment containing every hardware dependency, rather
         # than choosing GPIO support while silently losing the expander library.
         probes = (
-            "import board, busio, adafruit_aw9523, lgpio, smbus2; "
+            "import board, busio, adafruit_aw9523, adafruit_lis3dh, digitalio, lgpio, smbus2; "
             "import RPi.GPIO as GPIO; assert hasattr(GPIO, 'lgpio'); "
             "assert hasattr(board, 'SCL') and hasattr(board, 'SDA')",
             "import board, busio, adafruit_aw9523; assert hasattr(board, 'SCL') and hasattr(board, 'SDA')",

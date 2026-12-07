@@ -2,6 +2,7 @@
 from itertools import cycle
 from unittest.mock import patch
 import main as controller
+import main_backend as backend
 from website import update_progress
 from tools.demo_hardware import DemoGPIO, DemoExpander, DemoLGPIO
 
@@ -26,7 +27,8 @@ def main():
          patch("components.HCSR04.import_module", return_value=sensor_gpio), \
          patch("components.HCSR04.open_header_chip", side_effect=lambda lg: lg.gpiochip_open(0)), \
          patch("components.HCSR04.HCSR04.read_distance", side_effect=cycle((0.8, 0.1))), \
-         patch.object(controller, "update_progress", side_effect=show_progress):
+         patch("components.RGB.RGBLight.is_pressed", side_effect=cycle((False, True, True, True, True, True, True, True, True, True))), \
+         patch.object(backend, "update_progress", side_effect=show_progress):
         controller.main()
 
 

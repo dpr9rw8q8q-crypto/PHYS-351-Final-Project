@@ -22,12 +22,12 @@ class ComponentMainTests(unittest.TestCase):
     def test_selected_settings_are_passed_to_every_component_main(self):
         for kind, defaults in tester.component_defaults().items():
             for source in ('gpio','expander'):
-                if kind=='distance' and source=='expander':
+                if kind in ('distance','acceleration') and source=='expander':
                     continue
                 with self.subTest(kind=kind,source=source):
                     data=json.loads(json.dumps(defaults))
                     for index,pin in enumerate(data['pins'].values()):
-                        pin.update(type=source,number=index+5)
+                        pin.update(type=source,number=23 if kind=='acceleration' else index+5)
                     data.update(seconds=5.5,duty=100,steps=100,color='cyan',pressed_color='yellow')
                     data=tester.validate(data)
                     module=types.SimpleNamespace(__name__=tester.COMPONENT_MODULES[kind],main=Mock())

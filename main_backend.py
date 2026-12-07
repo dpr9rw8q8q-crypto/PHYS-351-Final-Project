@@ -1,0 +1,335 @@
+"""Hardware helpers and drink calculations; edit the sequence/settings in main.py."""
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
+import json
+from math import isfinite
+from queue import Queue, Empty
+import sys
+import threading
+import time
+
+from website import website_start, update_progress, RESULTS
+from tools.component_feedback import ComponentFeedback
+from tools.order_progress import update_stage
+from components.HCSR04 import HCSR04, HCSR04_TRIG_PIN, HCSR04_ECHO_PIN
+from components.servo_motor import SolenoidValve
+from components.DC_motor import DCMotor, DC_PWM_PIN
+from components.stepper_motor import StepperMotor, STEPPER_PINS, STEPPER_SLEEP_PIN
+from components.pins import expander, check_pin_assignments
+from components.RGB import RGBLight, RGB_RED_PIN, RGB_GREEN_PIN, RGB_BLUE_PIN, BUTTON_PIN, RGB_ACTIVE_HIGH
+
+
+@dataclass
+class Settings:
+    rgb_red: object = RGB_RED_PIN
+    rgb_green: object = RGB_GREEN_PIN
+    rgb_blue: object = RGB_BLUE_PIN
+    rgb_button: object = BUTTON_PIN
+    rgb_active_high: bool = RGB_ACTIVE_HIGH
+    startup_flash_seconds: float = 1.0
+    prepare_flash_seconds: float = 0.5
+    button_poll_seconds: float = 0.005
+    button_debounce_seconds: float = 0.02
+    water_pin: object = field(default_factory=lambda: expander(5))
+    syrup1_pin: object = field(default_factory=lambda: expander(6))
+    syrup2_pin: object = field(default_factory=lambda: expander(7))
+    sensor_trig: int = HCSR04_TRIG_PIN
+    sensor_echo: int = HCSR04_ECHO_PIN
+    dc_pin: object = DC_PWM_PIN
+    stepper_pins: tuple = STEPPER_PINS
+    stepper_sleep: object = STEPPER_SLEEP_PIN
+    water_seconds: dict = field(default_factory=lambda: {"small": 4.0, "medium": 6.0, "large": 8.0})
+    syrup_seconds: dict = field(default_factory=lambda: {"syrup1": 1.0, "syrup2": 1.0})
+    stir_seconds: float = 3.0
+    stir_steps: int = 200
+    dc_frequency: float = 100
+    dc_duty: float = 50
+    customer_distance: float = 0.5
+    customer_clear: float = 0.65
+    sensor_timeout: float = 10
+    idle_seconds: float = 3
+    complete_seconds: float = 6
+
+
+VALVE_NAMES = {"water": "Water valve", "syrup1": "Syrup 1 valve", "syrup2": "Syrup 2 valve"}
+
+
+def valve_pins(settings):
+    return {"water": settings.water_pin, "syrup1": settings.syrup1_pin, "syrup2": settings.syrup2_pin}
+
+
+def check_settings(settings):
+    # Reserve SPI1 signals and the accelerometer's CS even while it is not sampled.
+    from components.LIS3DH_SPI import CLOCK_PIN, MOSI_PIN, MISO_PIN, CS_PIN
+    check_pin_assignments(rgb=(settings.rgb_red, settings.rgb_green, settings.rgb_blue, settings.rgb_button),
+                          **valve_pins(settings), sensor_trigger=settings.sensor_trig,
+                          sensor_echo=settings.sensor_echo, dc_motor=settings.dc_pin,
+                          stepper=(*settings.stepper_pins, settings.stepper_sleep),
+                          accelerometer=(CLOCK_PIN, MOSI_PIN, MISO_PIN, CS_PIN))
+    for seconds in (*settings.water_seconds.values(), *settings.syrup_seconds.values(), settings.stir_seconds):
+        if type(seconds) not in (int, float) or not isfinite(seconds) or seconds < 0:
+            raise ValueError("Valve and stir times must be finite and nonnegative.")
+    for seconds in (settings.startup_flash_seconds, settings.prepare_flash_seconds,
+                    settings.button_poll_seconds, settings.button_debounce_seconds):
+        if type(seconds) not in (int, float) or not isfinite(seconds) or seconds <= 0:
+            raise ValueError("RGB flash, poll, and debounce times must be positive and finite.")
+    if type(settings.stir_steps) is not int or settings.stir_steps <= 0:
+        raise ValueError("Stir steps must be a positive integer.")
+
+
+def calculate_recipe(settings=None, order=None, *, water_seconds=None, syrup_seconds=None):
+    """Cup size sets water; sweetness independently scales the selected syrup."""
+    settings = settings or Settings()
+    water_seconds = settings.water_seconds if water_seconds is None else water_seconds
+    syrup_seconds = settings.syrup_seconds if syrup_seconds is None else syrup_seconds
+    beverage, sugar, size = order["beverage"], order["sugar"], order["size"]
+    if beverage not in ("water", "syrup1", "syrup2"):
+        raise ValueError("Invalid beverage")
+    if type(sugar) is not int or sugar not in (0, 25, 50, 75, 100):
+        raise ValueError("Invalid sugar level")
+    if size not in ("small", "medium", "large"):
+        raise ValueError("Invalid size")
+    recipe = {"water": water_seconds[size], "syrup1": 0.0, "syrup2": 0.0}
+    if beverage != "water":
+        recipe[beverage] = syrup_seconds[beverage] * sugar / 100
+    if any(type(value) not in (int, float) or not isfinite(value) or value < 0 for value in recipe.values()):
+        raise ValueError("Valve times must be finite and nonnegative.")
+    return recipe
+
+
+class Drink:
+    def __init__(self, settings, recipe, components, valves, dc=None, stepper=None, progress=True):
+        self.settings, self.recipe = settings, recipe
+        self.components, self.valves = components, valves
+        self.dc, self.stepper, self.progress = dc, stepper, progress
+        self.elapsed = 0
+        self.total = sum(recipe.values()) + (settings.stir_seconds if dc is not None else 0)
+
+    def dispense(self, liquid):
+        seconds = self.recipe[liquid]
+        if seconds <= 0:
+            return
+        print(f"Opening {liquid} for {seconds:.3f} seconds", flush=True)
+        if self.progress:
+            update_stage(liquid, f"Dispensing {liquid}…", self.elapsed, self.total, seconds)
+        self.components.run(VALVE_NAMES[liquid], self.valves[liquid].run, duration=seconds)
+        self.elapsed += seconds
+
+    def stir(self):
+        if self.settings.stir_seconds <= 0:
+            return
+        if self.progress:
+            update_progress("stirring", "Stirring your drink…", self.elapsed / self.total * 100,
+                            duration=self.settings.stir_seconds, end_percent=99, section="progress")
+        self.components.run("DC stirrer", self.dc.start, freq=self.settings.dc_frequency, dc=self.settings.dc_duty)
+        try:
+            self.components.run("Stepper stirrer", self.stepper.move, steps=self.settings.stir_steps,
+                                step_delay=self.settings.stir_seconds / self.settings.stir_steps)
+        finally:
+            self.components.run("DC stirrer shutdown", self.dc.stop)
+
+
+@contextmanager
+def prepare_drink(settings=None, recipe=None, *, stirring=True, progress=True, **hardware_settings):
+    """All three valves start closed. Every partially set up device is cleaned up."""
+    settings = replace(settings or Settings(), **hardware_settings)
+    check_pin_assignments(**valve_pins(settings))
+    components = ComponentFeedback()
+    try:
+        if progress:
+            update_progress("queued", "Getting your drink ready…", section="progress")
+        valves = {name: components.setup(VALVE_NAMES[name], SolenoidValve, pin=pin)
+                  for name, pin in valve_pins(settings).items()}
+        dc = components.setup("DC stirrer", DCMotor, pin=settings.dc_pin) if stirring else None
+        stepper = components.setup("Stepper stirrer", StepperMotor, pins=settings.stepper_pins,
+                                   sleep_pin=settings.stepper_sleep) if stirring else None
+        yield Drink(settings, recipe, components, valves, dc, stepper, progress)
+    finally:
+        error = components.close()
+        if error is not None and sys.exc_info()[0] is None:
+            raise error
+
+
+class OrderLight:
+    """Single-threaded RGB feedback: no competing expander writes in a timer thread."""
+    def __init__(self):
+        self.light = RGBLight()
+        self.interval = None
+
+    def setup(self, **pins):
+        self.light.setup_pins(**pins)
+
+    def show(self, color):
+        if color not in ("red", "green", "blue"):
+            raise ValueError("Order feedback uses red, green, or blue only.")
+        self.interval = None
+        self.light.set_color(color)
+
+    def flash(self, seconds):
+        if not isfinite(seconds) or seconds <= 0:
+            raise ValueError("Flash interval must be positive and finite.")
+        self.interval = seconds
+        self.started = time.monotonic()
+        self.light.set_color("red")
+
+    def update(self):
+        if self.interval is not None:
+            # Blue between red flashes keeps the ring illuminated.
+            phase = int((time.monotonic() - self.started) / self.interval)
+            self.light.set_color("red" if phase % 2 == 0 else "blue")
+
+    def wait_for_press(self, check_running, *, poll_seconds, debounce_seconds):
+        # A button already held when Prepare was selected must be released first.
+        released = False
+        pressed_since = None
+        while True:
+            check_running()
+            self.update()
+            if not self.light.is_pressed():
+                released = True
+                pressed_since = None
+            elif released:
+                now = time.monotonic()
+                if pressed_since is None:
+                    pressed_since = now
+                elif now - pressed_since >= debounce_seconds:
+                    return
+            time.sleep(poll_seconds)
+
+    def close(self):
+        self.light.close()
+
+
+class Session:
+    """Website lifetime, customer detection, and order retrieval."""
+    def __init__(self, settings):
+        self.settings = settings
+        self.first_customer = True
+        self.rgb = OrderLight()
+        self.submitted_orders = Queue()
+        self.stop_event = threading.Event()
+        self.begin_pressed = threading.Event()
+        self.website_thread = threading.Thread(target=website_start, kwargs={
+            "on_order": self.submitted_orders.put, "on_begin": self.begin_pressed.set,
+            "stop_event": self.stop_event}, daemon=True)
+
+    def __enter__(self):
+        check_settings(self.settings)
+        return self
+
+    def setup_rgb(self, *, red, green, blue, button, active_high):
+        self.rgb.setup(red=red, green=green, blue=blue, button=button, active_high=active_high)
+
+    def start_website(self, *, flash_seconds):
+        self.rgb.flash(flash_seconds)
+        update_progress("idle", "Waiting for a customer…", busy=False, section="idle")
+        self.website_thread.start()
+
+    def __exit__(self, kind, error, traceback):
+        try:
+            if error is not None:
+                update_progress("error", str(error) or "Preparation stopped.", busy=False, section="progress")
+        finally:
+            self.stop_event.set()
+            try:
+                if self.website_thread.ident is not None:
+                    self.website_thread.join(timeout=7)
+            finally:
+                try:
+                    self.rgb.close()
+                except Exception as cleanup_error:
+                    if error is None:
+                        raise
+                    print(f"RGB cleanup failed: {cleanup_error}", flush=True)
+
+    def check_website(self):
+        if not self.website_thread.is_alive():
+            raise RuntimeError("Website stopped. Check the terminal or main.log.")
+
+    def wait_for_customer(self, *, trig, echo, distance, clear_distance, timeout, idle_seconds,
+                          flash_seconds):
+        update_progress("idle", "Waiting for a customer…", busy=False, section="idle")
+        self.rgb.flash(flash_seconds)
+        # Keep blinking during the minimum idle time as well as sensor polling.
+        deadline = time.monotonic() + idle_seconds
+        while time.monotonic() < deadline:
+            self.check_website()
+            self.rgb.update()
+            time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+        self.check_website()
+        distance_sensor = None
+        waiting_for_departure = not self.first_customer
+        try:
+            distance_sensor = HCSR04()
+            print(f"Setting up customer sensor: TRIG BCM {trig}, ECHO BCM {echo}", flush=True)
+            distance_sensor.setup_pins(trig=trig, echo=echo)
+            last_valid_echo = time.monotonic()
+            while True:
+                if not self.website_thread.is_alive():
+                    raise RuntimeError("Website stopped. Check the terminal.")
+                self.rgb.update()
+                distance_m = distance_sensor.read_distance()
+                if distance_m is not None:
+                    last_valid_echo = time.monotonic()
+                elif time.monotonic() - last_valid_echo >= timeout:
+                    raise OSError(f"Customer sensor returned no valid echoes for {timeout} seconds")
+                # After serving, require the previous customer to move away.
+                if waiting_for_departure:
+                    if distance_m is not None and distance_m > clear_distance:
+                        waiting_for_departure = False
+                    time.sleep(0.1)
+                    continue
+                # Checks when customer is within range.
+                if distance_m is not None and 0 < distance_m <= distance:
+                    print("Customer detected within range!")
+                    break
+                time.sleep(0.1)
+        except Exception as error:
+            message = f"Customer sensor (TRIG BCM {trig}, ECHO BCM {echo}) failed: {error}"
+            print(message, flush=True)
+            update_progress("error", message, busy=False, section="progress")
+            raise RuntimeError(message) from error
+        finally:
+            original_error = sys.exc_info()[0]
+            try:
+                if distance_sensor is not None:
+                    distance_sensor.close()
+            except Exception as error:
+                print("Customer sensor cleanup failed:", error, flush=True)
+                if original_error is None:
+                    raise RuntimeError(f"Customer sensor cleanup failed: {error}") from error
+
+        self.first_customer = False
+
+    def wait_for_begin(self, *, flash_seconds):
+        self.rgb.flash(flash_seconds)
+        self.begin_pressed.clear()
+        update_progress("ready", "Welcome! Begin your order when ready.", busy=False, customer=True, section="intro")
+        while not self.begin_pressed.wait(timeout=0.2):
+            self.check_website()
+            self.rgb.update()
+
+    def wait_for_order(self, *, color):
+        self.rgb.show(color)
+        update_progress("ready", "Choose your drink", busy=False, section="ordering")
+        while True:
+            self.check_website()
+            try:
+                self.submitted_orders.get(timeout=0.2)
+                return json.loads(RESULTS.read_text(encoding="utf-8"))
+            except Empty:
+                continue
+
+    def wait_for_prepare_press(self, *, flash_seconds, poll_seconds, debounce_seconds):
+        self.rgb.flash(flash_seconds)
+        update_progress("queued", "Press the flashing RGB button to prepare your drink.",
+                        busy=True, section="progress")
+        self.rgb.wait_for_press(self.check_website, poll_seconds=poll_seconds,
+                                debounce_seconds=debounce_seconds)
+        self.rgb.show("green")
+
+    def show_complete(self, *, seconds, color):
+        self.rgb.show(color)
+        update_progress("complete", "Order complete. Enjoy your drink!", 100, busy=False, section="complete")
+        print("Drink ready!", flush=True)
+        time.sleep(seconds)

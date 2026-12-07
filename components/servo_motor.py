@@ -12,11 +12,14 @@ if __package__ in (None, ""):
 from math import isfinite
 from time import sleep
 
-from .pins import Pin
+from .pins import Pin, expander
 
+# Only three valves
+# wate, syrup1, syrup2
+# sugar is the amount of each syrup.
 
 # Use a BCM GPIO number, or pass expander(0..15) from main.py.
-SOLENOID_PIN = 15
+SOLENOID_PIN = expander(5)
 DURATION = 5
 
 

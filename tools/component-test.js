@@ -1,7 +1,8 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const catalog = {
-    valve:{title:'Solenoid valve',sub:'Water · syrup 1/2 · sugar'},
+    valve:{title:'Solenoid valve',sub:'One valve · timed opening'},
+    valves:{title:'Valve calibration',sub:'Water + syrup · cup size · sweetness'},
     dc:{title:'DC motor',sub:'PWM speed and timed run'},
     stepper:{title:'Stepper motor',sub:'Four coils + sleep'},
     distance:{title:'Ultrasonic sensor',sub:'HC-SR04 live distance'},
@@ -10,7 +11,7 @@ const catalog = {
     io:{title:'GPIO / AW9523',sub:'Digital output or input'}
 };
 const defaults=window.componentTestDefaults;
-const labels={pin:'Control pin',a1:'Coil A1',a2:'Coil A2',b1:'Coil B1',b2:'Coil B2',sleep:'Sleep / enable',trig:'Trigger',echo:'Echo',red:'Red',green:'Green',blue:'Blue',button:'Button',seconds:'Test seconds (0.1–99)',duty:'Duty % (0–100)',frequency:'PWM Hz (1–1000)',steps:'Steps (1–1000)'};
+const labels={water:'Water valve',syrup1:'Syrup 1 valve',syrup2:'Syrup 2 valve',cs:'SPI chip select',water_seconds:'Selected cup: water seconds',syrup1_seconds:'Syrup 1 seconds at 100%',syrup2_seconds:'Syrup 2 seconds at 100%',pin:'Control pin',a1:'Coil A1',a2:'Coil A2',b1:'Coil B1',b2:'Coil B2',sleep:'Sleep / enable',trig:'Trigger',echo:'Echo',red:'Red',green:'Green',blue:'Blue',button:'Button',seconds:'Test seconds (0.1–99)',duty:'Duty % (0–100)',frequency:'PWM Hz (1–1000)',steps:'Steps (1–1000)'};
 let choice=null, config={}, running=false, pending=false, latest='', edit=null, value='', fresh=true, uiError=false, prepared=false, requestVersion=0;
 function escapeText(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 for(const [key,item] of Object.entries(catalog)){
@@ -31,7 +32,7 @@ function select(key){
 function numeric(name,current,pin=false){
     const assignment=pin?config.pins[name]:null;
     const expander=assignment?.type==='expander';
-    const source=pin&&choice!=='distance'?`<div class="row pin-source" role="group" aria-label="${labels[name]} board">${[['gpio','Pi GPIO'],['expander','Expander']].map(([type,title])=>`<button type="button" class="source ${assignment.type===type?'selected':''}" data-source="${name}" data-type="${type}" aria-pressed="${assignment.type===type}">${choice==='rgb'?(type==='gpio'?'Pi':'EXP'):title}</button>`).join('')}</div>`:'';
+    const source=pin&&!['distance','acceleration'].includes(choice)?`<div class="row pin-source" role="group" aria-label="${labels[name]} board">${[['gpio','Pi GPIO'],['expander','Expander']].map(([type,title])=>`<button type="button" class="source ${assignment.type===type?'selected':''}" data-source="${name}" data-type="${type}" aria-pressed="${assignment.type===type}">${choice==='rgb'?(type==='gpio'?'Pi':'EXP'):title}</button>`).join('')}</div>`:'';
     return `<div class="field"><label>${labels[name]}${pin&&choice!=='rgb'?` · ${expander?'channel 0–15':'BCM 0–27'}`:''}</label>${source}<div class="row"><button type="button" class="number" data-number="${name}" data-pin="${pin}">${current}</button>${expander?'<span class="address">0x58</span>':''}</div></div>`;
 }
 function options(name,values){return `<div class="option">${values.map(([key,title])=>`<button type="button" data-option="${name}" data-value="${key}" class="${String(config[name])===String(key)?'selected':''}">${title}</button>`).join('')}</div>`;}
@@ -49,7 +50,7 @@ function render(){
         html+=numeric(name,pin.number,true);
     }
     if(['valve','dc','stepper'].includes(choice)||(choice==='io'&&config.mode==='pulse'))html+=numeric('seconds',config.seconds);
-    else if(choice!=='rgb')html+='<p class="note">Runs the component main() loop until Stop.</p>';
+    else if(!['rgb','valves'].includes(choice))html+='<p class="note">Runs the component main() loop until Stop.</p>';
     if(choice==='dc'){
         html+=numeric('duty',config.duty);
         if(config.pins.pin.type==='gpio')html+=numeric('frequency',config.frequency);
@@ -65,7 +66,16 @@ function render(){
         html+=`<label class="check"><input type="checkbox" id="use-button" ${config.button?'checked':''}>Change color while button is held</label>`;
         html+='<p class="note">Direct expander LEDs support mixed colors. Common anode to 3.3 V; R/G/B cathodes to their selected channels. The switch needs a 10 kΩ pull-up to 3.3 V and its other contact to GND.</p></details>';
     }
-    if(choice==='acceleration')html+='<p class="note">I²C uses BCM 2 (SDA) and BCM 3 (SCL). Choose the device address:</p>'+options('address',[[24,'0x18'],[25,'0x19']]);
+    if(choice==='valves'){
+        html+='<h2 class="settings-heading">Opening times in seconds (tap to edit)</h2><div class="grid">';
+        for(const name of ['water_seconds','syrup1_seconds','syrup2_seconds'])html+=numeric(name,config[name]);
+        html+='</div><p class="note">Test target</p>'+options('target',[['drink','Complete drink'],['water','Water only'],['syrup1','Syrup 1 only'],['syrup2','Syrup 2 only']]);
+        html+='<p class="note">Drink flavor</p>'+options('beverage',[['water','Water'],['syrup1','Syrup 1'],['syrup2','Syrup 2']]);
+        html+='<p class="note">Cup size: water only</p>'+options('size',[['small','Small'],['medium','Medium'],['large','Large']]);
+        html+='<p class="note">Sweetness: selected syrup only</p>'+options('sweetness',[[0,'0%'],[25,'25%'],[50,'50%'],[75,'75%'],[100,'100%']]);
+        html+='<p class="note">Complete drink always adds water, then the selected syrup. Syrup time = 100% time × sweetness. Motors stay off. Changing cup size loads its water time from main.py; edit the time above to calibrate it. Copy your final times to main.py. Stop closes all valves.</p>';
+    }
+    if(choice==='acceleration')html+='<p class="note">Hardware SPI1: SCK GPIO21, MOSI GPIO20, MISO GPIO19, CS GPIO23 by default. Enable dtoverlay=spi1-1cs and reboot first. No I²C address is used. Runs until Stop.</p>';
     if(choice==='io')html+=options('mode',[['pulse','Timed HIGH → LOW'],['read','Read input']]);
     if(choice==='dc'&&config.pins.pin.type==='expander')html+='<p class="note">Expander motor control: choose 0% (off) or 100% (on). PWM speed control requires Pi GPIO.</p>';
     if(choice==='distance')html+='<p class="note">Native BCM pins only. Echo needs safe 3.3 V level shifting.</p>';
@@ -74,7 +84,7 @@ function render(){
     $('settings').innerHTML=html; $('settings').disabled=running||pending;
     $('settings').querySelectorAll('[data-number]').forEach(button=>button.onclick=()=>openKeys(button.dataset.number,button.dataset.pin==='true'));
     $('settings').querySelectorAll('[data-source]').forEach(button=>button.onclick=()=>{const p=config.pins[button.dataset.source];p.type=button.dataset.type;if(p.number>15&&p.type==='expander')p.number=0;if(choice==='dc'&&p.type==='expander'&&![0,100].includes(config.duty))config.duty=100;render();});
-    $('settings').querySelectorAll('[data-option]').forEach(button=>button.onclick=()=>{let v=button.dataset.value; if(v==='true'||v==='false')v=v==='true';if(button.dataset.option==='address')v=Number(v);config[button.dataset.option]=v;render();});
+    $('settings').querySelectorAll('[data-option]').forEach(button=>button.onclick=()=>{let v=button.dataset.value; if(v==='true'||v==='false')v=v==='true';if(button.dataset.option==='sweetness')v=Number(v);if(button.dataset.option==='size')config.water_seconds=config.water_times[v];config[button.dataset.option]=v;render();});
     $('settings').querySelectorAll('[data-color]').forEach(select=>select.onchange=event=>{config[select.dataset.color]=event.target.value;render();});
     if($('use-button'))$('use-button').onchange=event=>{config.button=event.target.checked;render();};
     prepareSelection();
@@ -98,10 +108,11 @@ for(const key of ['1','2','3','4','5','6','7','8','9','Clear','0','⌫','.']){
 }
 $('key-done').onclick=()=>{
     if(!edit)return;
-    const n=Number(value); const max=edit.pin?(config.pins[edit.name].type==='gpio'?27:15):({seconds:99,duty:100,frequency:1000,steps:1000}[edit.name]);
-    const min=edit.pin||edit.name==='duty'?0:edit.name==='seconds'?.1:1;
+    const n=Number(value); const max=edit.pin?(config.pins[edit.name].type==='gpio'?27:15):({seconds:99,duty:100,frequency:1000,steps:1000,water_seconds:99,syrup1_seconds:99,syrup2_seconds:99}[edit.name]);
+    const min=edit.pin||edit.name==='duty'||edit.name.endsWith('_seconds')?0:edit.name==='seconds'?.1:1;
     if(value===''||!Number.isFinite(n)||n<min||n>max||((edit.pin||['steps','frequency'].includes(edit.name))&&!Number.isInteger(n))){$('key-value').textContent=`Use ${min}–${max}`;fresh=true;return;}
     if(edit.pin)config.pins[edit.name].number=n;else config[edit.name]=n;
+    if(edit.name==='water_seconds')config.water_times[config.size]=n;
     $('keypad').hidden=true;edit=null;render();
 };
 $('key-cancel').onclick=()=>{$('keypad').hidden=true;edit=null;};
