@@ -34,10 +34,10 @@ SETTINGS = Settings(
     # Motors.
     dc_pin=4,
     # DRV8825 inputs; RESET to 3.3 V, MODE0/1/2 to GND for full steps.
+    stepper_enable=expander(8),  # Active LOW; HIGH while idle.
+    stepper_sleep=expander(9),
     stepper_step=expander(10),
     stepper_dir=expander(11),
-    stepper_enable=expander(12),  # Active LOW; HIGH while idle.
-    stepper_sleep=expander(14),
 
     # Valve opening times in seconds; calibrate in Comp Test.
     water_seconds={"small": 4.0, "medium": 6.0, "large": 8.0},

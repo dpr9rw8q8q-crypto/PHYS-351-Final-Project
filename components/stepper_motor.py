@@ -9,10 +9,11 @@ from .pins import Pin, expander, check_pin_assignments
 from time import sleep
 from math import isfinite
 
+STEPPER_ENABLE_PIN = expander(8)  # DRV8825 nENBL: HIGH disables the motor.
+STEPPER_SLEEP_PIN = expander(9)  # nSLEEP: LOW sleeps. Wire nRESET to 3.3 V.
 STEPPER_STEP_PIN = expander(10)
 STEPPER_DIR_PIN = expander(11)
-STEPPER_ENABLE_PIN = expander(12)  # DRV8825 nENBL: HIGH disables the motor.
-STEPPER_SLEEP_PIN = expander(14)  # nSLEEP: LOW sleeps. Wire nRESET to 3.3 V.
+
 MIN_PULSE_SECONDS = 0.000002     # Both STEP levels must last at least 1.9 us.
 WAKE_SECONDS = 0.002            # Allow at least 1.7 ms after leaving sleep.
 
