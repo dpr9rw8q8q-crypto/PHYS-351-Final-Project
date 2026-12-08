@@ -325,7 +325,7 @@ Editable settings in `main.py`:
 ```python
 servo_pin=13,
 servo_rest_angle=0.0,
-servo_stir_angle=45.0,
+servo_stir_angle=-100.0,
 servo_settle_seconds=0.5,
 stir_seconds=3.0,
 ```
@@ -339,9 +339,14 @@ duration skips both the servo and DC motor. No servo is created during valve
 or conveyor operations. Adjust the working angle's sign for the mounted linkage.
 
 The servo runs at 50 Hz, with logical zero at the lab's measured 7.5% duty.
-Its editable calibration table uses the lab5 measured angle/duty pairs over
-−83° to +75°, interpolating between points. A commanded 45° is an estimate;
-verify the position and travel with the mounted stirrer. Zero degrees commands
+The working command is now **−100°** in both `main.py` and `components/servo.py`;
+rest remains 0°. Allowed commands are **−140° to +140°**. This is a software
+command range, not verified mechanical travel. Measured lab calibration from
+−83° to +75° is preserved; outside it, the nearest end segment is extrapolated.
+PWM is bounded to 0.5–2.5 ms (2.5–12.5% duty), so commands near the extremes
+saturate and do not necessarily move farther. These pulse bounds are not measured
+safe limits for this particular unit. Verify clearance with the linkage detached
+before using extended travel, and stop if the servo buzzes, stalls, or hits a stop. Zero degrees commands
 a real position; zero PWM duty merely removes control pulses.
 
 **Comp Test → MG996R servo** lets you select native GPIO, working angle, resting

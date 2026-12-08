@@ -6,6 +6,8 @@ const {execFileSync} = require('node:child_process');
 const path = require('node:path');
 const root = path.join(__dirname, '..');
 const defaults = JSON.parse(execFileSync('python3', ['-c', 'import json; from tools.component_test import component_defaults; print(json.dumps(component_defaults()))'], {cwd:root, encoding:'utf8'}));
+// Pin assignments are editable in main.py; verify the menu follows them.
+const stepperPins = JSON.parse(execFileSync('python3', ['-c', 'import json; from main import SETTINGS; print(json.dumps([pin.number for pin in (SETTINGS.stepper_step, SETTINGS.stepper_dir, SETTINGS.stepper_enable, SETTINGS.stepper_sleep)]))'], {cwd:root, encoding:'utf8'}));
 class Element {
     constructor() { this.children=[]; this.dataset={}; this.hidden=false; }
     set innerHTML(html) {
@@ -72,7 +74,7 @@ class Element {
     assert.equal(get('accel-reading-state').textContent,'Last reading · test stopped');
     run("select('stepper')");await flush();
     assert.deepEqual(Object.keys(requests.at(-1).data.pins),['step','direction','enable','sleep']);
-    assert.deepEqual(Object.values(requests.at(-1).data.pins).map(pin=>pin.number),[10,11,8,9]);
+    assert.deepEqual(Object.values(requests.at(-1).data.pins).map(pin=>pin.number),stepperPins);
     assert(get('settings').innerHTML.includes('DRV8825 STEP/DIR'));
     assert(get('settings').innerHTML.includes('ENABLE HIGH'));
     run("openKeys('steps',false); value='2400'");get('key-done').onclick();await flush();
@@ -88,5 +90,16 @@ class Element {
     assert.equal(requests.at(-1).data.angle,-30);
     assert.equal(requests.at(-1).data.rest_angle,0);
     assert(get('settings').innerHTML.includes('return to rest'));
+    assert.equal(defaults.servo.angle,-100);
+    assert.equal(defaults.servo.angle_min,-140);
+    assert.equal(defaults.servo.angle_max,140);
+    for(const angle of [-140,-100,140]) {
+        run(`openKeys('angle',false); value='${angle}'`);get('key-done').onclick();await flush();
+        assert.equal(requests.at(-1).data.angle,angle);
+    }
+    run("openKeys('angle',false); value='-141'");get('key-done').onclick();await flush();
+    assert.equal(get('key-value').textContent,'Use -140–140');
+    assert.equal(requests.at(-1).data.angle,140);
+
     console.log('Calibration, conveyor, servo angle, and live SPI controls passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

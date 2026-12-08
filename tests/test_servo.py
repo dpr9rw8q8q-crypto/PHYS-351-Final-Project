@@ -39,8 +39,36 @@ class ServoTests(unittest.TestCase):
         for angle,duty in servo.CALIBRATION:
             self.assertAlmostEqual(servo.angle_to_duty(angle),duty)
         self.assertAlmostEqual(servo.angle_to_duty(45),10+8*1.3/38)
-        for angle in (-84,76,float('nan'),float('inf'),True,'45'):
+        for angle in (-141,141,float('nan'),float('inf'),True,'45'):
             with self.subTest(angle=angle),self.assertRaises(ValueError):servo.angle_to_duty(angle)
+
+    def test_extended_command_limits_defaults_and_pwm_bounds(self):
+        from tools import component_test
+        self.assertEqual((servo.MIN_ANGLE,servo.MAX_ANGLE),(-140,140))
+        self.assertEqual(servo.ANGLE,-100)
+        self.assertEqual(main.SETTINGS.servo_stir_angle,-100)
+        self.assertEqual(main.SETTINGS.servo_rest_angle,0)
+        self.assertAlmostEqual(servo.angle_to_duty(-100),3.2-17*(5.35-3.2)/53)
+        self.assertEqual(servo.angle_to_duty(-140),2.5)
+        self.assertEqual(servo.angle_to_duty(140),12.5)
+        duties = [servo.angle_to_duty(angle) for angle in range(-140,141)]
+        self.assertEqual(duties,sorted(duties))
+        self.assertTrue(all(2.5<=duty<=12.5 for duty in duties))
+        defaults = component_test.component_defaults()['servo']
+        self.assertEqual((defaults['angle_min'],defaults['angle_max']),(-140,140))
+        self.assertEqual(defaults['angle'],-100)
+        for angle in (-140,-100,140):
+            self.assertEqual(component_test.validate(dict(defaults,angle=angle))['angle'],angle)
+        with self.assertRaises(ValueError):
+            component_test.validate(dict(defaults,angle=-141))
+
+    def test_default_minus_100_hold_returns_to_rest_and_releases_gpio(self):
+        gpio = RecordingGPIO()
+        with patch.object(servo,'pi_gpio',return_value=gpio),patch.object(servo,'sleep'):
+            servo.main()
+        duties = [event[2] for event in gpio.events if event[:2]==('duty',13)]
+        self.assertEqual(duties,[7.5,servo.angle_to_duty(-100),7.5])
+        self.assertFalse(gpio.levels)
 
     def test_hold_duration_keeps_pwm_active_then_returns_to_zero(self):
         gpio=RecordingGPIO()

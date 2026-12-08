@@ -59,7 +59,7 @@ class ComponentActionTests(unittest.TestCase):
                         action(seconds)
                 with self.assertRaises(ValueError):
                     drink.move_servo(30, seconds)
-            with self.assertRaises(ValueError): drink.move_servo(90)
+            with self.assertRaises(ValueError): drink.move_servo(141)
             with self.assertRaises(ValueError): drink.run_dc_motor(1, duty=101)
         valve.assert_not_called()
         servo.assert_not_called()

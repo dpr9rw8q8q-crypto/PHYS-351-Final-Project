@@ -31,9 +31,11 @@ MG996R STIRRER LIFT SERVO:
 Orange signal -> native GPIO13 (physical pin 33), 50 Hz PWM.
 Red power -> external 5–6 V supply; brown -> common supply/Pi ground.
 The signal GPIO is not a power supply. Size the external supply for servo load.
-Rest 0 degrees, working +45 degrees, editable in main.py.
+Rest 0 degrees, working -100 degrees in main.py and components/servo.py.
 Hold working angle throughout DC stirring, then return to rest before PWM cleanup.
-Lab calibration range is -83 to +75 degrees; verify movement on the mounted arm.
+Command range is -140 to +140 degrees; measured lab range remains -83 to +75.
+Outside the measured range, estimates are bounded to 0.5–2.5 ms PWM and can saturate.
+This does not guarantee mechanical travel. Check clearance; stop on buzzing/stalling.
 Expander channel 13 is separate from native GPIO13.
 Test: Comp Test -> MG996R servo or python3 -m components.servo.
 Valve driver module is components/valve.py; components/servo.py is the MG996R.

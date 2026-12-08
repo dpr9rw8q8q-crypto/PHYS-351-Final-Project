@@ -37,7 +37,7 @@ SETTINGS = Settings(
     stepper_enable=expander(8),  # Active LOW; HIGH while idle.
     stepper_sleep=expander(9),
     stepper_step=expander(10),
-    stepper_dir=expander(11),
+    stepper_dir=expander(0),
 
     # Valve opening times in seconds; calibrate in Comp Test.
     water_seconds={"small": 4.0, "medium": 6.0, "large": 8.0},
@@ -46,7 +46,7 @@ SETTINGS = Settings(
     # MG996R stirrer lift: hold this angle throughout DC stirring, then return.
     servo_pin=13,  # Physical pin 33; separate from expander channel 13.
     servo_rest_angle=0.0,
-    servo_stir_angle=-83.0,
+    servo_stir_angle=-100.0,  # Extended command; verify linkage clearance.
     servo_settle_seconds=0.5,
 
     # Stirring.

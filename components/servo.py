@@ -12,7 +12,7 @@ from .pins import pi_gpio, require_pi
 SERVO_PIN = 13  # BCM13, physical header pin 33. Native GPIO PWM only.
 FREQUENCY = 50
 REST_ANGLE = 0.0
-ANGLE = -83.0 # for stirring
+ANGLE = -100.0  # Working command for stirring; extended travel is uncalibrated.
 DURATION = 3.0
 SETTLE_SECONDS = 0.5
 
@@ -20,17 +20,31 @@ SETTLE_SECONDS = 0.5
 # The servo's logical zero is the measured neutral position, not zero duty.
 CALIBRATION = ((-83.0, 3.2), (-30.0, 5.35), (0.0, 7.5), (18.0, 9.5),
                (30.0, 9.65), (33.0, 9.85), (37.0, 10.0), (75.0, 11.3))
-MIN_ANGLE = CALIBRATION[0][0]
-MAX_ANGLE = CALIBRATION[-1][0]
+# Command limits are not measured mechanical travel limits.
+MIN_ANGLE = -140.0
+MAX_ANGLE = 140.0
+# Bound estimated commands rather than extrapolating to invalid/negative pulses.
+# These are chosen command bounds, not a guarantee of clearance on this servo.
+MIN_PULSE_US = 500
+MAX_PULSE_US = 2500
 
 
 def angle_to_duty(angle):
-    """Interpolate measured positions; never command past the calibrated range."""
+    """Preserve measured positions; estimate extended angles with bounded PWM.
+
+    Outside the lab range, extend the nearest end segment. Pulse saturation
+    means some larger angle commands produce the same output, not extra travel.
+    """
     if type(angle) not in (int, float) or not isfinite(angle) or not MIN_ANGLE <= angle <= MAX_ANGLE:
         raise ValueError(f"Servo angle must be {MIN_ANGLE:g} to {MAX_ANGLE:g} degrees.")
+    # Below the first point, use the first segment; above the last, use the last.
     for (a0, d0), (a1, d1) in zip(CALIBRATION, CALIBRATION[1:]):
-        if a0 <= angle <= a1:
-            return d0 + (angle-a0) * (d1-d0) / (a1-a0)
+        if angle <= a1:
+            break
+    duty = d0 + (angle-a0) * (d1-d0) / (a1-a0)
+    min_duty = MIN_PULSE_US * FREQUENCY / 10000
+    max_duty = MAX_PULSE_US * FREQUENCY / 10000
+    return max(min_duty, min(max_duty, duty))
 
 
 class Servo:
