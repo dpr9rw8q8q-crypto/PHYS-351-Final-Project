@@ -91,8 +91,8 @@ class OrderRGBTests(unittest.TestCase):
         drink.dispense_water.side_effect = lambda seconds:events.append('water')
         drink.dispense_syrup1.side_effect = lambda seconds:events.append('syrup1')
         drink.dispense_syrup2.side_effect = lambda seconds:events.append('syrup2')
-        drink.move_cup_right.side_effect = lambda steps:events.append('conveyor right')
-        drink.move_cup_left.side_effect = lambda steps:events.append('conveyor left')
+        motor = Mock()
+        motor.move.side_effect = lambda **kwargs:events.append('conveyor '+kwargs['direction'])
         drink.stir.side_effect = lambda seconds, **kwargs:events.append('stir')
         @contextmanager
         def prepare(received_settings, recipe, *, rgb):
@@ -102,14 +102,23 @@ class OrderRGBTests(unittest.TestCase):
             self.assertEqual(recipe, {'water':8,'syrup1':.5,'syrup2':0})
             self.assertEqual(received_settings.dc_duty,35)
             yield drink
+        @contextmanager
+        def conveyor(received_settings, *, rgb):
+            self.assertIs(received_settings, settings)
+            self.assertIs(rgb, session.rgb)
+            yield motor
         with patch.object(main, 'SETTINGS', settings), patch.object(main, 'Session') as cls, \
-             patch.object(main, 'prepare_drink', side_effect=prepare):
+             patch.object(main, 'prepare_drink', side_effect=prepare), \
+             patch.object(main, 'prepare_conveyor', side_effect=conveyor):
             cls.return_value.__enter__.return_value = session
             cls.return_value.__exit__.return_value = False
             with self.assertRaises(KeyboardInterrupt): main.main()
         session.wait_for_level.assert_called_once_with(settings)
-        drink.move_cup_right.assert_called_once_with(settings.conveyor_steps)
-        drink.move_cup_left.assert_called_once_with(settings.conveyor_steps)
+        self.assertEqual(motor.move.call_count,2)
+        return_direction = 'ccw' if settings.conveyor_direction=='cw' else 'cw'
+        self.assertEqual([call.kwargs for call in motor.move.call_args_list],[
+            dict(steps=settings.conveyor_steps,step_delay=settings.conveyor_seconds/settings.conveyor_steps,direction=direction)
+            for direction in (settings.conveyor_direction,return_direction)])
         drink.stir.assert_called_once_with(settings.stir_seconds, angle=settings.servo_stir_angle)
         drink.dispense_water.assert_called_once_with(8)
         drink.dispense_syrup1.assert_called_once_with(.5)
@@ -117,7 +126,7 @@ class OrderRGBTests(unittest.TestCase):
         session.start_website.assert_called_once_with(settings)
         session.setup_rgb.assert_called_once_with(settings)
         session.wait_for_prepare_press.assert_called_once_with(settings)
-        self.assertEqual(events, ['leveled','confirmed','water','syrup1','syrup2','conveyor right','stir','conveyor left'])
+        self.assertEqual(events, ['leveled','confirmed','water','syrup1','syrup2','conveyor '+settings.conveyor_direction,'stir','conveyor '+return_direction])
         session.wait_for_customer.assert_called_once_with(settings)
         session.wait_for_begin.assert_called_once_with(settings)
         session.wait_for_order.assert_called_once_with(settings)

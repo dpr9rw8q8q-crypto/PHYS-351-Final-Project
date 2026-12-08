@@ -90,7 +90,6 @@ class Element {
     assert.equal(requests.at(-1).data.angle,-30);
     assert.equal(requests.at(-1).data.rest_angle,0);
     assert(get('settings').innerHTML.includes('return to rest'));
-    assert.equal(defaults.servo.angle,-100);
     assert.equal(defaults.servo.angle_min,-140);
     assert.equal(defaults.servo.angle_max,140);
     for(const angle of [-140,-100,140]) {

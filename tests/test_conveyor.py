@@ -75,7 +75,7 @@ class ConveyorTests(unittest.TestCase):
         def observe(delay):
             if delay in (.002,.000002):  # Wake-up and ENABLE setup.
                 return
-            self.assertAlmostEqual(delay, .0075)
+            self.assertAlmostEqual(delay, main.SETTINGS.conveyor_seconds/main.SETTINGS.conveyor_steps/2)
             if board.get_pin(step).value:
                 pulses.append(board.get_pin(direction).value)
             self.assertFalse(board.get_pin(enable).value)
@@ -110,7 +110,7 @@ class ConveyorTests(unittest.TestCase):
         motor.move.assert_called_once()
         self.assertEqual(motor.move.call_args.kwargs['steps'], 15)
         self.assertEqual(motor.move.call_args.kwargs['direction'], 'ccw')
-        self.assertAlmostEqual(motor.move.call_args.kwargs['step_delay'], .015)
+        self.assertAlmostEqual(motor.move.call_args.kwargs['step_delay'], main.SETTINGS.conveyor_seconds/main.SETTINGS.conveyor_steps)
         motor.close.assert_called_once()
 
     def test_omitting_distance_moves_exactly_one_full_step_at_calibrated_speed(self):

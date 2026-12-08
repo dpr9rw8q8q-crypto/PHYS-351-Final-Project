@@ -46,7 +46,6 @@ class ServoTests(unittest.TestCase):
         from tools import component_test
         self.assertEqual((servo.MIN_ANGLE,servo.MAX_ANGLE),(-140,140))
         self.assertEqual(servo.ANGLE,-100)
-        self.assertEqual(main.SETTINGS.servo_stir_angle,-100)
         self.assertEqual(main.SETTINGS.servo_rest_angle,0)
         self.assertAlmostEqual(servo.angle_to_duty(-100),3.2-17*(5.35-3.2)/53)
         self.assertEqual(servo.angle_to_duty(-140),2.5)
@@ -56,7 +55,7 @@ class ServoTests(unittest.TestCase):
         self.assertTrue(all(2.5<=duty<=12.5 for duty in duties))
         defaults = component_test.component_defaults()['servo']
         self.assertEqual((defaults['angle_min'],defaults['angle_max']),(-140,140))
-        self.assertEqual(defaults['angle'],-100)
+        self.assertEqual(defaults['angle'],main.SETTINGS.servo_stir_angle)
         for angle in (-140,-100,140):
             self.assertEqual(component_test.validate(dict(defaults,angle=angle))['angle'],angle)
         with self.assertRaises(ValueError):

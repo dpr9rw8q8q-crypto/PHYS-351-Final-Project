@@ -23,7 +23,7 @@ STEPPER_STEP_PIN = expander(10)
 STEPPER_DIR_PIN = expander(0)
 
 # Standalone test settings: edit these, then run this file.
-DEFAULT_STEPS = 270  # One revolution for a 1.8-degree motor in full-step mode.
+DEFAULT_STEPS = 270  # Calibrated travel; a 1.8-degree motor has 200 full steps/rev.
 DEFAULT_DURATION = 7
 DEFAULT_DIRECTION = "cw"
 MIN_PULSE_SECONDS = 0.000002     # Both STEP levels must last at least 1.9 us.
@@ -148,7 +148,8 @@ def main(step_pin=STEPPER_STEP_PIN, dir_pin=STEPPER_DIR_PIN,
                              enable_pin=enable_pin, sleep_pin=sleep_pin)
             motor.move(steps=steps, step_delay=period, direction=direction)
             sleep(2)
-            motor.move(steps=steps, step_delay=period, direction="ccw")
+            return_direction = "ccw" if direction == "cw" else "cw"
+            motor.move(steps=steps, step_delay=period, direction=return_direction)
     except KeyboardInterrupt:
         print("\nStepper test stopped.")
 

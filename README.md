@@ -160,14 +160,19 @@ with prepare_drink(SETTINGS, recipe, rgb=machine.rgb) as drink:
     drink.dispense_water(recipe["water"])
     drink.dispense_syrup1(recipe["syrup1"])
     drink.dispense_syrup2(recipe["syrup2"])
-    drink.move_cup_right(SETTINGS.conveyor_steps)
+    step_delay = SETTINGS.conveyor_seconds / SETTINGS.conveyor_steps
+    with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
+        motor.move(steps=SETTINGS.conveyor_steps, step_delay=step_delay,
+                   direction=SETTINGS.conveyor_direction)
     drink.stir(SETTINGS.stir_seconds, angle=SETTINGS.servo_stir_angle)
-    drink.move_cup_left(SETTINGS.conveyor_steps)
+    with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
+        motor.move(steps=SETTINGS.conveyor_steps, step_delay=step_delay,
+                   direction="cw" if SETTINGS.conveyor_direction == "ccw" else "ccw")
 ```
 
 The sequence is: set up RGB → start website → detect customer → wait for Begin
 Order → receive the selected drink → check leveling → wait for the physical RGB button → dispense
-water and selected syrup → move cup right → DC stir → move cup left → show completion → repeat.
+water and selected syrup → conveyor outward → DC stir → conveyor return → show completion → repeat.
 
 `main_backend.py` handles calculations, website threading, customer detection,
 progress, hardware setup, and cleanup. Dispense/stir helpers apply the configured
@@ -301,8 +306,10 @@ unpowered require a home sensor for guaranteed positioning.
 **Comp Test → Stepper / conveyor** already offers CW/CCW, step count, and timing.
 The terminal round-trip test is `python3 tests/conveyor_test.py`. Edit `STEPS`,
 `SECONDS`, `DIRECTION`, and `RETURN_STEPS` there; set `RETURN_STEPS = 0` for a
-one-way test. `conveyor_direction` in `SETTINGS` supplies the single-move testers;
-the main loop explicitly selects right or left at each call. Setup and cleanup
+one-way test. `conveyor_direction` in `SETTINGS` selects the outward direction
+in main and the testers; main returns in the opposite direction. Main calls the
+real `motor.move(steps, step_delay, direction)` method directly. The existing
+`drink.move_cup_right/left` shortcuts remain available for custom sequences. Setup and cleanup
 remain automatic for all actions, including Stop/Ctrl+C and failures.
 
 ## MG996R stirrer lift and valve naming
@@ -368,13 +375,21 @@ an instruction to reuse its old GPIO17 wiring; this project uses your GPIO13.
 
 ## Conveyor movement and timing
 
-The conveyor now uses a **DRV8825 STEP/DIR driver**. Main moves right after
-dispensing, stirs, then moves left by the same count:
+The conveyor uses a **DRV8825 STEP/DIR driver**. Main moves in the configured
+direction after dispensing, stirs, then returns by the same count. The helper
+only prepares hardware and feedback; the yielded object is the component
+`StepperMotor`, and main directly calls its own `move()` method:
 
 ```python
-drink.move_cup_right(SETTINGS.conveyor_steps)
+step_delay = SETTINGS.conveyor_seconds / SETTINGS.conveyor_steps
+return_direction = "cw" if SETTINGS.conveyor_direction == "ccw" else "ccw"
+with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
+    motor.move(steps=SETTINGS.conveyor_steps, step_delay=step_delay,
+               direction=SETTINGS.conveyor_direction)
 drink.stir(SETTINGS.stir_seconds, angle=SETTINGS.servo_stir_angle)
-drink.move_cup_left(SETTINGS.conveyor_steps)
+with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
+    motor.move(steps=SETTINGS.conveyor_steps, step_delay=step_delay,
+               direction=return_direction)
 ```
 
 The full-step sequence was checked against the linked
@@ -383,14 +398,17 @@ and the TI timing specifications. Keep the Pi control voltage at 3.3 V rather
 than copying the tutorial's Arduino 5 V wiring. The tutorial's per-level delay
 is half of this driver's `step_delay`: `step_delay=.004` means 2 ms HIGH plus
 2 ms LOW. An explicit `duration` overrides that period with `duration / steps`.
-Standalone `main()` defaults to 200 full steps CW with a 3-second delay budget.
+Current main calibration is 270 full steps with a 7-second delay budget per leg,
+CCW outward and CW return. Standalone defaults are 270 full steps, 7 seconds,
+CW first; its selected direction is now honored before reversing for the return.
 Edit `DEFAULT_STEPS`, `DEFAULT_DURATION`, and `DEFAULT_DIRECTION` near the top of
 `components/stepper_motor.py`, then run `python3 components/stepper_motor.py`.
-The test reads as validate timing → setup → move → automatic cleanup. Its
+The standalone test reads as validate timing → setup → move in selected direction
+→ pause 2 seconds → move in opposite direction → automatic cleanup. Its
 `with StepperMotor()` block closes partial setup or completed movement, including
 Ctrl+C and failures, while preserving an earlier operation error. The same
 `main(...)` arguments still work from Comp Test. `StepperMotor.move()` also
-defaults to 200 full steps. Movement is a finite test,
+defaults to `DEFAULT_STEPS` full steps. Movement is a finite round trip,
 not the tutorial's endlessly repeating loop.
 
 The component, Comp Test, Website Test, and terminal round-trip test all use the
@@ -407,7 +425,7 @@ setup failure. `components/pins.py` is unchanged.
 | DRV8825 connection | Connect to |
 | --- | --- |
 | STEP | `expander(10)` |
-| DIR | `expander(11)` |
+| DIR | `expander(0)` |
 | EN / ENABLE / nENBL | `expander(8)`; LOW runs, HIGH disables |
 | SLP / SLEEP / nSLEEP | `expander(9)`; HIGH awake, LOW asleep |
 | RST / RESET / nRESET | Pi 3.3 V; keep HIGH, not floating |
@@ -507,7 +525,7 @@ Use BCM numbers in code; physical header positions are listed separately.
 | AW9523 SDA / SCL | GPIO2 / GPIO3 | 3 / 5 |
 | RGB R/G/B/button | expander 1/2/3/4 | — |
 | Water / syrup1 / syrup2 | expander 5/6/7 | — |
-| DRV8825 STEP / DIR / ENABLE | expander 10 / 11 / 8 | — |
+| DRV8825 STEP / DIR / ENABLE | expander 10 / 0 / 8 | — |
 | DRV8825 SLEEP | expander 9 | — |
 | DRV8825 RESET | 3.3 V | 1 or 17 |
 | DC driver PWM | GPIO4 | 7 |

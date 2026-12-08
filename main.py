@@ -1,6 +1,6 @@
 """Tea maker: edit these settings, then read the order sequence below."""
 from components.pins import expander
-from main_backend import Settings, Session, calculate_recipe, prepare_drink
+from main_backend import Settings, Session, calculate_recipe, prepare_drink, prepare_conveyor
 
 # BCM numbers for Pi pins; expander(n) for AW9523 channels at 0x58.
 SETTINGS = Settings(
@@ -58,7 +58,7 @@ SETTINGS = Settings(
     # Integer counts only; seconds / full steps sets speed, not travel distance.
     conveyor_steps=270,  # 200 full steps = 1 revolution for a 1.8-degree motor.
     conveyor_seconds=7.0,
-    conveyor_direction="ccw",  # Single-move tester; main uses right/left explicitly.
+    conveyor_direction="ccw",  # Outward direction; return uses the opposite.
 
     # Customer detection and screen timing.
     customer_distance=0.5,
@@ -80,6 +80,8 @@ SETTINGS = Settings(
 
 def main():
     with Session(SETTINGS) as machine:
+        step_delay = SETTINGS.conveyor_seconds / SETTINGS.conveyor_steps
+        return_direction = "cw" if SETTINGS.conveyor_direction == "ccw" else "ccw"
         machine.setup_rgb(SETTINGS)
         machine.start_website(SETTINGS)
 
@@ -100,9 +102,14 @@ def main():
                 drink.dispense_water(recipe["water"])
                 drink.dispense_syrup1(recipe["syrup1"])
                 drink.dispense_syrup2(recipe["syrup2"])
-                drink.move_cup_right(SETTINGS.conveyor_steps)  # CW toward stirrer.
+                # Direct call to components.stepper_motor.StepperMotor.move().
+                with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
+                    motor.move(steps=SETTINGS.conveyor_steps, step_delay=step_delay,
+                               direction=SETTINGS.conveyor_direction)
                 drink.stir(SETTINGS.stir_seconds, angle=SETTINGS.servo_stir_angle)
-                drink.move_cup_left(SETTINGS.conveyor_steps)   # CCW back to start.
+                with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
+                    motor.move(steps=SETTINGS.conveyor_steps, step_delay=step_delay,
+                               direction=return_direction)
             # Each step has already closed the hardware it used.
             machine.show_complete(SETTINGS)
 

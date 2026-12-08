@@ -41,7 +41,7 @@ Test: Comp Test -> MG996R servo or python3 -m components.servo.
 Valve driver module is components/valve.py; components/servo.py is the MG996R.
 
 DRV8825 CONVEYOR STEPPER DRIVER (replaces DRV8833 wiring):
-STEP -> expander 10; DIR -> expander 11.
+STEP -> expander 10; DIR -> expander 0 (current main/component settings).
 EN / ENABLE / nENBL -> expander 8 (HIGH disables, LOW runs).
 SLP / SLEEP / nSLEEP -> expander 9 (LOW sleeps, HIGH wakes).
 RST / RESET / nRESET -> Pi 3.3 V (must stay HIGH).
@@ -62,7 +62,8 @@ Right sends DIR HIGH (CW); left sends DIR LOW (CCW); physical direction depends
 on motor wiring. Equal reverse counts give a nominal return, not automatic homing.
 Stop disables ENABLE (HIGH), sets STEP LOW and SLEEP LOW, and releases pins.
 Expander I2C transfers and wake-up add overhead to timing.
-Main: dispense -> move right -> servo/DC stir -> move left -> complete.
+Main directly calls motor.move(): dispense -> configured direction -> servo/DC stir
+-> opposite direction -> complete. Current main setting is CCW outward, CW return.
 Edit stepper_step/dir/enable/sleep and conveyor_steps/seconds in main.py.
 Tune with Comp Test -> Stepper / conveyor or python3 tests/conveyor_test.py.
 Reference: https://www.pololu.com/product/2133/

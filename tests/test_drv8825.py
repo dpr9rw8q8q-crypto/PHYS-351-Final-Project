@@ -154,16 +154,32 @@ class DRV8825Tests(unittest.TestCase):
         for number, output in outputs.items():
             output.close.assert_called_once_with(value=number==ENABLE)
 
-    def test_default_move_and_standalone_test_are_200_full_steps(self):
+    def test_default_move_and_standalone_round_trip_use_component_settings(self):
         events = []
         motor, outputs = self.setup_motor(events)
         with patch.object(driver,'sleep'):
             motor.move()
-        self.assertEqual(events.count(('write',STEP,True)),200)
+        self.assertEqual(events.count(('write',STEP,True)),driver.DEFAULT_STEPS)
         motor.close()
         mock_motor = MagicMock()
         mock_motor.__enter__.return_value = mock_motor
-        with patch.object(driver,'StepperMotor',return_value=mock_motor):
+        with patch.object(driver,'StepperMotor',return_value=mock_motor),patch.object(driver,'sleep'):
             driver.main()
-        mock_motor.move.assert_called_once_with(steps=200,step_delay=.015,direction='cw')
+        self.assertEqual([call.kwargs for call in mock_motor.move.call_args_list],[
+            dict(steps=driver.DEFAULT_STEPS,step_delay=driver.DEFAULT_DURATION/driver.DEFAULT_STEPS,direction=direction)
+            for direction in (driver.DEFAULT_DIRECTION,'ccw' if driver.DEFAULT_DIRECTION=='cw' else 'cw')])
         mock_motor.__exit__.assert_called_once_with(None,None,None)
+
+    def test_standalone_round_trip_honors_selected_first_direction(self):
+        for direction in ('cw','ccw'):
+            motor = MagicMock()
+            motor.__enter__.return_value = motor
+            with patch.object(driver,'StepperMotor',return_value=motor),patch.object(driver,'sleep'):
+                driver.main(steps=19,duration=1.9,direction=direction)
+            calls = motor.move.call_args_list
+            self.assertEqual([call.kwargs['direction'] for call in calls],
+                             [direction,'ccw' if direction=='cw' else 'cw'])
+            for call in calls:
+                self.assertEqual(call.kwargs['steps'],19)
+                self.assertAlmostEqual(call.kwargs['step_delay'],.1)
+            motor.__exit__.assert_called_once_with(None,None,None)

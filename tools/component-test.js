@@ -60,7 +60,7 @@ function render(){
     if(choice==='stepper')html+=numeric('steps',config.steps);
     if(choice==='servo')html+=numeric('angle',config.angle)+numeric('rest_angle',config.rest_angle);
     html+='</div>';
-    if(choice==='stepper')html+=options('direction',[['cw','Clockwise'],['ccw','Counterclockwise']])+'<p class="note">Steps set conveyor travel: 1 unit = 1 full motor step = 1 STEP pulse. Whole numbers only. Seconds / full steps sets the pulse period; expander communication adds overhead. Keep steps fixed while tuning speed, or increase steps for more travel. Copy the final values into main.py conveyor_steps, conveyor_seconds, and conveyor_direction. DRV8825 STEP/DIR: RESET to 3.3 V; MODE0/1/2 LOW for full steps. Stop sets ENABLE HIGH and SLEEP LOW.</p>';
+    if(choice==='stepper')html+=options('direction',[['cw','Clockwise'],['ccw','Counterclockwise']])+'<p class="note">Steps set conveyor travel: 1 unit = 1 full motor step = 1 STEP pulse. Whole numbers only. Seconds / full steps sets the pulse period; expander communication adds overhead. Run moves in the selected direction, pauses 2 seconds, then returns in the opposite direction. Seconds applies to each leg. Keep steps fixed while tuning speed, or increase steps for more travel. Copy the final values into main.py conveyor_steps, conveyor_seconds, and conveyor_direction. DRV8825 STEP/DIR: RESET to 3.3 V; MODE0/1/2 LOW for full steps. Stop sets ENABLE HIGH and SLEEP LOW.</p>';
     if(choice==='rgb'){
         html+='<div class="color-boxes">'+colorBox('color','Idle color','When the button is released')+colorBox('pressed_color','Pressed color','While the button is held')+'</div>';
         html+='<p class="note">Runs until Stop. Releasing the button restores the idle color.</p>';

@@ -32,7 +32,7 @@ class ComponentActionTests(unittest.TestCase):
              patch.object(backend, 'DCMotor', return_value=motor):
             self.drink(stir_seconds=0).stir(1.2, angle=30)
         lift.move_to.assert_called_once_with(angle=30)
-        motor.run.assert_called_once_with(freq=100, dc=50, duration=1.2)
+        motor.run.assert_called_once_with(freq=main.SETTINGS.dc_frequency, dc=main.SETTINGS.dc_duty, duration=1.2)
         self.assertEqual(events, ['motor stopped', 'servo returned'])
 
     def test_standalone_servo_and_dc_amounts_and_interrupt_cleanup(self):
@@ -46,7 +46,7 @@ class ComponentActionTests(unittest.TestCase):
             motor.run.side_effect = KeyboardInterrupt
             with self.assertRaises(KeyboardInterrupt):
                 drink.run_dc_motor(1.5, duty=25)
-        motor.run.assert_called_once_with(freq=100, dc=25, duration=1.5)
+        motor.run.assert_called_once_with(freq=main.SETTINGS.dc_frequency, dc=25, duration=1.5)
         motor.close.assert_called_once()
 
     def test_bad_amounts_fail_before_claiming_hardware(self):

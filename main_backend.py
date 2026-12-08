@@ -151,19 +151,30 @@ def move_cup(settings, *, rgb=None, progress=True, steps=None, direction=None):
     if direction is not None:
         settings = replace(settings, conveyor_direction=direction)
     check_conveyor_settings(settings)
+    with prepare_conveyor(settings, rgb=rgb, progress=progress) as motor:
+        motor.move(steps=settings.conveyor_steps,
+                   step_delay=settings.conveyor_seconds / settings.conveyor_steps,
+                   direction=settings.conveyor_direction)
+
+
+@contextmanager
+def prepare_conveyor(settings, *, rgb=None, progress=True):
+    """Yield the real StepperMotor; handle feedback, setup, and cleanup only."""
+    check_conveyor_settings(settings)
     if rgb is not None:
         rgb.show(settings.conveyor_color)
     if progress:
-        # Reuse the existing motor artwork while showing a conveyor-specific label.
         update_progress('stirring', 'Moving the cup on the conveyor…',
                         duration=settings.conveyor_seconds, end_percent=99, section='progress')
     with ComponentFeedback() as components:
         motor = components.setup('Conveyor stepper', StepperMotor,
                                  step_pin=settings.stepper_step, dir_pin=settings.stepper_dir,
                                  enable_pin=settings.stepper_enable, sleep_pin=settings.stepper_sleep)
-        components.run('Conveyor stepper', motor.move, steps=settings.conveyor_steps,
-                       step_delay=settings.conveyor_seconds / settings.conveyor_steps,
-                       direction=settings.conveyor_direction)
+        try:
+            yield motor
+        except Exception as error:
+            print(f"[Conveyor stepper] OPERATION FAILED: {error}", flush=True)
+            raise RuntimeError(f"Conveyor stepper operation failed: {error}") from error
 
 
 def calculate_recipe(settings, order):
