@@ -19,8 +19,8 @@ from .pins import Pin, expander
 # sugar is the amount of each syrup.
 
 # Use a BCM GPIO number, or pass expander(0..15) from main.py.
-SOLENOID_PIN = expander(5)
-DURATION = 7
+SOLENOID_PIN = expander(7)
+DURATION = 5
 
 
 class SolenoidValve:
