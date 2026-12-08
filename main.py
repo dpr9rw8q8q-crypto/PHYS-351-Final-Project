@@ -46,7 +46,7 @@ SETTINGS = Settings(
     # MG996R stirrer lift: hold this angle throughout DC stirring, then return.
     servo_pin=13,  # Physical pin 33; separate from expander channel 13.
     servo_rest_angle=0.0,
-    servo_stir_angle=-100.0,  # Extended command; verify linkage clearance.
+    servo_stir_angle=-83.0,
     servo_settle_seconds=0.5,
 
     # Stirring.
@@ -58,7 +58,7 @@ SETTINGS = Settings(
     # Integer counts only; seconds / full steps sets speed, not travel distance.
     conveyor_steps=270,  # 200 full steps = 1 revolution for a 1.8-degree motor.
     conveyor_seconds=7.0,
-    conveyor_direction="cw",  # Single-move tester; main uses right/left explicitly.
+    conveyor_direction="ccw",  # Single-move tester; main uses right/left explicitly.
 
     # Customer detection and screen timing.
     customer_distance=0.5,
@@ -100,9 +100,9 @@ def main():
                 drink.dispense_water(recipe["water"])
                 drink.dispense_syrup1(recipe["syrup1"])
                 drink.dispense_syrup2(recipe["syrup2"])
-                drink.move_cup_left(SETTINGS.conveyor_steps)  # CW toward stirrer.
+                drink.move_cup_right(SETTINGS.conveyor_steps)  # CW toward stirrer.
                 drink.stir(SETTINGS.stir_seconds, angle=SETTINGS.servo_stir_angle)
-                drink.move_cup_right(SETTINGS.conveyor_steps)   # CCW back to start.
+                drink.move_cup_left(SETTINGS.conveyor_steps)   # CCW back to start.
             # Each step has already closed the hardware it used.
             machine.show_complete(SETTINGS)
 
