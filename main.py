@@ -51,7 +51,7 @@ SETTINGS = Settings(
 
     # Stirring.
     stir_seconds=5.0,
-    dc_frequency=2500,
+    dc_frequency=1000,
     dc_duty=20,
 
     # Conveyor distance: 1 unit = 1 full motor step = 1 STEP pulse (M0/M1/M2 LOW).
