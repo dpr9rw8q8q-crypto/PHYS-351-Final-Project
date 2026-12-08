@@ -24,7 +24,7 @@ STEPPER_DIR_PIN = expander(0)
 
 # Standalone test settings: edit these, then run this file.
 DEFAULT_STEPS = 200  # One revolution for a 1.8-degree motor in full-step mode.
-DEFAULT_DURATION = 3.0
+DEFAULT_DURATION = 4.0
 DEFAULT_DIRECTION = "cw"
 MIN_PULSE_SECONDS = 0.000002     # Both STEP levels must last at least 1.9 us.
 WAKE_SECONDS = 0.002            # Allow at least 1.7 ms after leaving sleep.
