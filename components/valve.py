@@ -20,7 +20,7 @@ from .pins import Pin, expander
 
 # Use a BCM GPIO number, or pass expander(0..15) from main.py.
 SOLENOID_PIN = expander(5)
-DURATION = 70
+DURATION = 30
 
 
 class SolenoidValve:
