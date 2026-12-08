@@ -25,7 +25,6 @@ STEPPER_DIR_PIN = expander(11)
 
 DEFAULT_STEPS = 200  # One revolution for a 1.8-degree motor in full-step mode.
 MIN_PULSE_SECONDS = 0.000002     # Both STEP levels must last at least 1.9 us.
-CONTROL_SETUP_SECONDS = 0.000002  # DIR/ENABLE need at least 650 ns before STEP.
 WAKE_SECONDS = 0.002            # Allow at least 1.7 ms after leaving sleep.
 
 
@@ -66,12 +65,10 @@ class StepperMotor:
         if steps == 0:
             return
         try:
-            self.pins['enable'].write(True)  # Disable outputs during wake-up.
             self.pins['direction'].write(direction == 'cw')
             self.pins['sleep'].write(True)
-            sleep(WAKE_SECONDS)
-            self.pins['enable'].write(False)  # Active LOW: now enable motor outputs.
-            sleep(CONTROL_SETUP_SECONDS)
+            self.pins['enable'].write(False)
+            sleep(WAKE_SECONDS)  # Also satisfies DIR and ENABLE setup time.
             for _ in range(steps):
                 self.pins['step'].write(True)
                 sleep(step_delay / 2)
@@ -115,9 +112,10 @@ class StepperMotor:
             raise error
 
 
+
 def main(step_pin=STEPPER_STEP_PIN, dir_pin=STEPPER_DIR_PIN,
          enable_pin=STEPPER_ENABLE_PIN, sleep_pin=STEPPER_SLEEP_PIN,
-         steps=DEFAULT_STEPS, step_delay=0.01, direction="ccw", duration=3):
+         steps=DEFAULT_STEPS, step_delay=0.01, direction="cw", duration=3):
     """Run full steps, then clean up. duration overrides the requested pulse period.
 
     Without duration, step_delay is the full HIGH+LOW period, in seconds.
