@@ -27,6 +27,7 @@ DEFAULT_STEPS = 270  # Calibrated travel; a 1.8-degree motor has 200 full steps/
 DEFAULT_DURATION = 7
 DEFAULT_DIRECTION = "cw"
 MIN_PULSE_SECONDS = 0.000002     # Both STEP levels must last at least 1.9 us.
+DIRECTION_SETUP_SECONDS = 0.000002  # DIR/ENABLE setup minimum is 650 ns.
 WAKE_SECONDS = 0.002            # Allow at least 1.7 ms after leaving sleep.
 
 
@@ -90,10 +91,20 @@ class StepperMotor:
         if steps == 0:
             return
         try:
+            # Establish direction with the motor disabled and STEP held LOW.
+            self.pins['enable'].write(True)
+            self.pins['step'].write(False)
             self.pins['direction'].write(direction == 'cw')
             self.pins['sleep'].write(True)
+            sleep(WAKE_SECONDS)
+            # Reassert after wake-up; never reuse the preceding move's DIR level.
+            self.pins['direction'].write(direction == 'cw')
+            sleep(DIRECTION_SETUP_SECONDS)
+            self._verify_direction(direction)
             self.pins['enable'].write(False)
-            sleep(WAKE_SECONDS)  # Also satisfies DIR and ENABLE setup time.
+            sleep(DIRECTION_SETUP_SECONDS)
+            self._verify_direction(direction)
+            # Readback is checked at startup, not per pulse, to avoid I2C jitter.
             for _ in range(steps):
                 self.pins['step'].write(True)
                 sleep(step_delay / 2)
@@ -108,6 +119,17 @@ class StepperMotor:
             raise
         else:
             self.stop()
+
+    def _verify_direction(self, direction):
+        """Check the GPIO/expander input level, not just the requested output."""
+        expected = direction == 'cw'
+        actual = bool(self.pins['direction'].read())
+        if actual != expected:
+            raise RuntimeError(
+                f"DIR verification failed for {direction}: expected "
+                f"{'HIGH' if expected else 'LOW'}, read {'HIGH' if actual else 'LOW'}. "
+                "No STEP pulses sent. Check DIR wiring, ground, and other hardware apps."
+            )
 
     def stop(self):
         error = None

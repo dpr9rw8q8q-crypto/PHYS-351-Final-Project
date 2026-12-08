@@ -84,3 +84,44 @@ class DirectConveyorTests(unittest.TestCase):
         motor.assert_not_called()
         stir.assert_not_called()
         machine.show_complete.assert_not_called()
+
+    def test_two_orders_repeat_cw_ccw_with_real_driver_and_expander_pin_state(self):
+        from tools.demo_hardware import DemoExpander
+        board = DemoExpander()
+        machine = Mock()
+        light = backend.OrderLight()
+        machine.rgb = light
+        machine.setup_rgb.side_effect = lambda settings:light.setup(
+            red=settings.rgb_red,green=settings.rgb_green,blue=settings.rgb_blue,
+            button=settings.rgb_button,active_high=settings.rgb_active_high)
+        orders = iter((dict(beverage='syrup1',size='small',sugar=25),
+                       dict(beverage='syrup2',size='large',sugar=100)))
+        def order(settings):
+            light.show(settings.ordering_color)
+            return next(orders)
+        machine.wait_for_order.side_effect = order
+        machine.wait_for_customer.side_effect = lambda settings:light.flash(settings.startup_flash_seconds)
+        machine.wait_for_prepare_press.side_effect = lambda settings:light.show('green')
+        machine.show_complete.side_effect = [None,KeyboardInterrupt]
+        pulses = []
+        def step_wait(seconds):
+            if board.get_pin(main.SETTINGS.stepper_step.number).value:
+                pulses.append(board.get_pin(main.SETTINGS.stepper_dir.number).value)
+                self.assertFalse(board.get_pin(main.SETTINGS.stepper_enable.number).value)
+                self.assertTrue(board.get_pin(main.SETTINGS.stepper_sleep.number).value)
+        with patch.object(main,'Session') as session,patch.object(main,'stir'), \
+             patch('components.pins._board',return_value=board), \
+             patch('components.stepper_motor.sleep',side_effect=step_wait), \
+             patch('components.valve.sleep'),patch.object(backend,'update_progress'), \
+             patch.object(backend,'update_stage'):
+            session.return_value.__enter__.return_value = machine
+            session.return_value.__exit__.return_value = False
+            try:
+                with self.assertRaises(KeyboardInterrupt):
+                    main.main()
+            finally:
+                light.close()
+        self.assertEqual(pulses,[True]*270+[False]*270+[True]*270+[False]*270)
+        self.assertEqual(machine.wait_for_order.call_count,2)
+        self.assertTrue(board.get_pin(main.SETTINGS.stepper_enable.number).value)
+        self.assertFalse(board.get_pin(main.SETTINGS.stepper_sleep.number).value)

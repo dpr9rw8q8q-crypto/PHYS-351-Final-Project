@@ -23,6 +23,10 @@ class DRV8825Tests(unittest.TestCase):
                 device.level = value
                 events.append(('write', number, value))
             device.write.side_effect = write
+            def read():
+                events.append(('read',number,device.level))
+                return device.level
+            device.read.side_effect = read
             outputs[number] = device
             return device
         motor = driver.StepperMotor()
@@ -38,13 +42,17 @@ class DRV8825Tests(unittest.TestCase):
             def sleep(seconds):
                 events.append(('sleep',seconds))
                 self.assertTrue(outputs[SLEEP].level)
-                self.assertFalse(outputs[ENABLE].level)
+                if outputs[ENABLE].level:
+                    self.assertFalse(outputs[STEP].level)
                 self.assertEqual(outputs[DIR].level, direction=='cw')
             with patch.object(driver,'sleep',side_effect=sleep):
                 motor.move(steps=3,step_delay=.01,direction=direction)
             rises = [i for i,event in enumerate(events) if event==('write',STEP,True)]
             self.assertEqual(len(rises),3)
             self.assertLess(events.index(('sleep',driver.WAKE_SECONDS)),rises[0])
+            read_positions = [i for i,event in enumerate(events) if event[0]=='read']
+            self.assertEqual(len(read_positions),2)
+            self.assertTrue(all(i<rises[0] for i in read_positions))
             for index in rises:
                 self.assertEqual(events[index:index+4], [('write',STEP,True),('sleep',.005),
                                                         ('write',STEP,False),('sleep',.005)])
@@ -57,7 +65,7 @@ class DRV8825Tests(unittest.TestCase):
     def test_interrupted_high_pulse_still_disables_and_lowers_step(self):
         events = []
         motor, outputs = self.setup_motor(events)
-        with patch.object(driver,'sleep',side_effect=[None,KeyboardInterrupt]):
+        with patch.object(driver,'sleep',side_effect=[None,None,None,KeyboardInterrupt]):
             with self.assertRaises(KeyboardInterrupt):
                 motor.move(steps=10)
         self.assertTrue(outputs[ENABLE].level)
@@ -72,7 +80,7 @@ class DRV8825Tests(unittest.TestCase):
                 motor.move(step_delay=period)
         with patch.object(driver,'sleep') as sleep:
             motor.move(steps=1,step_delay=.000004)
-        self.assertEqual([call.args[0] for call in sleep.call_args_list], [.002,.000002,.000002])
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [.002,.000002,.000002,.000002,.000002])
         motor.close()
 
     def test_duplicate_signals_rejected_before_claim_and_partial_setup_is_closed(self):
@@ -109,7 +117,7 @@ class DRV8825Tests(unittest.TestCase):
                 with patch.object(driver,'sleep'):
                     motor.move(steps=count,step_delay=.01,direction=direction)
                 self.assertEqual(events.count(('write',STEP,True)),count)
-                self.assertEqual(events.count(('write',STEP,False)),count+1)  # Stop also ensures LOW.
+                self.assertEqual(events.count(('write',STEP,False)),count+2)  # Preflight and Stop also ensure LOW.
                 self.assertIn(('write',DIR,direction=='cw'),events)
                 motor.close()
 
@@ -121,8 +129,8 @@ class DRV8825Tests(unittest.TestCase):
                 motor.move(steps=200,step_delay=period,direction=direction)
             self.assertEqual(events.count(('write',STEP,True)),200)
             self.assertEqual(sleep.call_args_list[0].args,(driver.WAKE_SECONDS,))
-            self.assertEqual(len(sleep.call_args_list),401)
-            self.assertTrue(all(call.args==(period/2,) for call in sleep.call_args_list[1:]))
+            self.assertEqual(len(sleep.call_args_list),403)
+            self.assertTrue(all(call.args==(period/2,) for call in sleep.call_args_list[3:]))
             self.assertIn(('write',DIR,direction=='cw'),events)
             motor.close()
 
@@ -141,7 +149,7 @@ class DRV8825Tests(unittest.TestCase):
             if value:
                 raise OSError('disable failed')
         def pulse_error(seconds):
-            if seconds == driver.WAKE_SECONDS:
+            if seconds in (driver.WAKE_SECONDS,driver.DIRECTION_SETUP_SECONDS):
                 return
             outputs[ENABLE].write.side_effect = fail_disable
             raise OSError('original pulse failure')
@@ -191,6 +199,54 @@ class DRV8825Tests(unittest.TestCase):
             with patch.object(driver,'sleep') as sleep:
                 motor.move(steps=5,duration=1,direction=direction)
             self.assertEqual(events.count(('write',STEP,True)),5)
-            pulse_waits = [call.args[0] for call in sleep.call_args_list if call.args[0]!=driver.WAKE_SECONDS]
+            pulse_waits = [call.args[0] for call in sleep.call_args_list if call.args[0] not in (driver.WAKE_SECONDS,driver.DIRECTION_SETUP_SECONDS)]
             self.assertEqual(pulse_waits,[.1]*10)
             motor.close()
+
+    def test_wrong_direction_readback_before_or_after_enable_aborts_without_steps(self):
+        cases = (('cw',[False]),('ccw',[True]),
+                 ('cw',[True,False]),('ccw',[False,True]))
+        for direction,readings in cases:
+            with self.subTest(direction=direction,readings=readings):
+                events = []
+                motor, outputs = self.setup_motor(events)
+                outputs[DIR].read.side_effect = readings
+                with patch.object(driver,'sleep'):
+                    with self.assertRaisesRegex(RuntimeError,'DIR verification failed'):
+                        motor.move(steps=270,duration=7,direction=direction)
+                self.assertNotIn(('write',STEP,True),events)
+                self.assertTrue(outputs[ENABLE].level)
+                self.assertFalse(outputs[STEP].level)
+                self.assertFalse(outputs[SLEEP].level)
+                motor.close()
+                for number,output in outputs.items():
+                    output.close.assert_called_once_with(value=number==ENABLE)
+
+    def test_direction_is_reasserted_after_wake_before_first_step(self):
+        for direction in ('cw','ccw'):
+            events = []
+            motor, outputs = self.setup_motor(events)
+            expected = direction=='cw'
+            def sleep(seconds):
+                if seconds==driver.WAKE_SECONDS:
+                    # Simulate DIR being changed during wake-up.
+                    outputs[DIR].level = not expected
+            with patch.object(driver,'sleep',side_effect=sleep):
+                motor.move(steps=1,step_delay=.01,direction=direction)
+            first_step = events.index(('write',STEP,True))
+            self.assertEqual(events[:first_step].count(('write',DIR,expected)),2)
+            self.assertEqual([event for event in events[:first_step] if event[0]=='read'],
+                             [('read',DIR,expected),('read',DIR,expected)])
+            motor.close()
+
+    def test_failed_direction_read_aborts_and_preserves_original_io_error(self):
+        events = []
+        motor, outputs = self.setup_motor(events)
+        outputs[DIR].read.side_effect = OSError('DIR read failed')
+        with patch.object(driver,'sleep'):
+            with self.assertRaisesRegex(OSError,'DIR read failed'):
+                motor.move(steps=1)
+        self.assertNotIn(('write',STEP,True),events)
+        self.assertTrue(outputs[ENABLE].level)
+        self.assertFalse(outputs[SLEEP].level)
+        motor.close()

@@ -419,13 +419,23 @@ defaults to `DEFAULT_STEPS` full steps. Movement is a finite round trip,
 not the tutorial's endlessly repeating loop.
 
 The component, Comp Test, Website Test, and terminal round-trip test all use the
-same pulse driver. The old four-input coil pattern has been removed. Each move
-selects DIR, raises SLEEP and drives ENABLE LOW, waits 2 ms for wake-up and
-control setup, then sends the requested number of
-STEP rising edges, then disables and sleeps the driver. Each STEP high and low
-interval is at least 2 µs (DRV8825 requires 1.9 µs); pulse periods below 4 µs are
-rejected. Cleanup attempts every output after Stop/Ctrl+C, I/O errors, or partial
-setup failure. `components/pins.py` is unchanged.
+same pulse driver. Before **every** movement (including the second order), it:
+
+1. Sets ENABLE HIGH and STEP LOW, then writes the requested DIR level.
+2. Raises SLEEP and waits 2 ms.
+3. Reasserts DIR, waits 2 µs, and checks its input readback.
+4. Sets ENABLE LOW, waits 2 µs, and checks DIR again before the first STEP pulse.
+
+CW requires DIR HIGH; CCW requires DIR LOW. A mismatch raises a clear
+`DIR verification failed` error, sends no STEP pulses for that move, and attempts
+disable/sleep cleanup. Readback failures also stop the move. These checks read
+the native GPIO or expander pin input level; they do not measure the voltage at
+the far end of a disconnected DIR wire or the motor's actual rotation. There are
+two startup readbacks per move, not extra I2C reads between every step.
+
+STEP high/low intervals remain at least 2 µs (DRV8825 requires 1.9 µs); periods
+below 4 µs are rejected. Cleanup attempts every output after Stop/Ctrl+C, I/O
+errors, or partial setup failure. `components/pins.py` is unchanged.
 
 ### DRV8825 wiring (AW9523 at 0x58, powered at 3.3 V)
 
