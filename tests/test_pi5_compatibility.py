@@ -71,11 +71,12 @@ class Pi5Tests(unittest.TestCase):
 
     def test_stepper_close_attempts_every_pin_when_sleep_write_fails(self):
         stepper=StepperMotor()
-        stepper.sleep_pin=Mock();stepper.sleep_pin.write.side_effect=OSError('GPIO fault')
         outputs=[Mock() for _ in range(4)]
-        sleep=stepper.sleep_pin;stepper.pins=outputs
+        stepper.pins=dict(zip(('step','direction','enable','sleep'),outputs))
+        stepper.pins['sleep'].write.side_effect=OSError('GPIO fault')
         with self.assertRaises(OSError):stepper.close()
-        for pin in [sleep,*outputs]:pin.close.assert_called_once()
+        for name,pin in zip(('step','direction','enable','sleep'),outputs):
+            pin.close.assert_called_once_with(value=name=='enable')
 
     def lis_module(self,bus):
         spec=importlib.util.spec_from_file_location('components.drivers.lis_pi5_test',ROOT/'components/drivers/LIS3DHMOD.py')

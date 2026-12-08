@@ -38,14 +38,30 @@ Expander channel 13 is separate from native GPIO13.
 Test: Comp Test -> MG996R servo or python3 -m components.servo.
 Valve driver module is components/valve.py; components/servo.py is the MG996R.
 
-DRV8833 CONVEYOR STEPPER DRIVER:
-AIN1 -> expander 10, AIN2 -> 11, BIN1 -> 12, BIN2 -> 13.
-Sleep -> expander 14. Motor coils go to the driver outputs.
-Use a supply/current within the actual board and motor ratings.
-Expander I2C transfers add overhead to step timing.
-Conveyor runs after dispensing and before the DC motor stirs.
-Edit conveyor_steps, conveyor_seconds, conveyor_direction in main.py.
+DRV8825 CONVEYOR STEPPER DRIVER (replaces DRV8833 wiring):
+STEP -> expander 10; DIR -> expander 11.
+EN / ENABLE / nENBL -> expander 12 (HIGH disables, LOW runs).
+SLP / SLEEP / nSLEEP -> expander 14 (LOW sleeps, HIGH wakes).
+RST / RESET / nRESET -> Pi 3.3 V (must stay HIGH).
+M0/M1/M2 (MODE0/1/2) -> GND for full-step mode.
+Expander channel 13 is now unused. Native GPIO13 remains the servo signal.
+Logic/motor GND -> common Pi/expander/external-supply ground.
+VMOT -> external motor supply, within carrier ratings; Pololu supports 8.2–45 V.
+A1/A2 (1A/1B) -> winding A; B1/B2 (2A/2B) -> winding B.
+FAULT -> unconnected. DRV8825 has no A4988-style VDD input.
+Set the carrier current limit to the motor rating before running.
+Use at least 47 uF electrolytic across VMOT/GND close to a Pololu-style carrier,
+with a voltage rating suitable for the supply. Disconnect power before rewiring.
+Do not power the motor through the Pi or expander.
+Each STEP rising edge advances one full step with M0/M1/M2 LOW.
+Right sends DIR HIGH (CW); left sends DIR LOW (CCW); physical direction depends
+on motor wiring. Equal reverse counts give a nominal return, not automatic homing.
+Stop disables ENABLE (HIGH), sets STEP LOW and SLEEP LOW, and releases pins.
+Expander I2C transfers and wake-up add overhead to timing.
+Main: dispense -> move right -> servo/DC stir -> move left -> complete.
+Edit stepper_step/dir/enable/sleep and conveyor_steps/seconds in main.py.
 Tune with Comp Test -> Stepper / conveyor or python3 tests/conveyor_test.py.
+Reference: https://www.pololu.com/product/2133/
 
 HC-SR04 (moved from GPIO20/21):
 VCC -> 5 V; GND -> shared ground.

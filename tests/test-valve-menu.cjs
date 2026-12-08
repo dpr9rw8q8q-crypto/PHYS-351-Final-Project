@@ -71,6 +71,10 @@ class Element {
     run("update({running:false,prepared:true,status:'Stopped',acceleration:{x:0.012,y:-0.034,z:1.001}})");
     assert.equal(get('accel-reading-state').textContent,'Last reading · test stopped');
     run("select('stepper')");await flush();
+    assert.deepEqual(Object.keys(requests.at(-1).data.pins),['step','direction','enable','sleep']);
+    assert.deepEqual(Object.values(requests.at(-1).data.pins).map(pin=>pin.number),[10,11,12,14]);
+    assert(get('settings').innerHTML.includes('DRV8825 STEP/DIR'));
+    assert(get('settings').innerHTML.includes('ENABLE HIGH'));
     run("openKeys('steps',false); value='2400'");get('key-done').onclick();await flush();
     assert.equal(requests.at(-1).data.steps,2400);
     assert.equal(requests.at(-1).data.seconds,defaults.stepper.seconds);

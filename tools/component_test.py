@@ -17,7 +17,7 @@ from components.pins import ExpanderPin, expander, check_pin_assignments
 from components.drivers.AW9523B import ADDRESS as EXPANDER_ADDRESS
 
 COMPONENTS = {'valve', 'dc', 'stepper', 'distance', 'rgb', 'acceleration', 'io', 'valves', 'servo'}
-PIN_FIELDS = {'valve':['pin'], 'servo':['pin'], 'dc':['pin'], 'stepper':['a1','a2','b1','b2','sleep'],
+PIN_FIELDS = {'valve':['pin'], 'servo':['pin'], 'dc':['pin'], 'stepper':['step','direction','enable','sleep'],
               'distance':['trig','echo'], 'rgb':['red','green','blue'], 'acceleration':['cs'], 'io':['pin'], 'valves':['water','syrup1','syrup2']}
 
 
@@ -50,7 +50,7 @@ def component_defaults():
         'valve': {'pin': valve.SOLENOID_PIN},
         'servo': {'pin': SETTINGS.servo_pin},
         'dc': {'pin': DC_motor.DC_PWM_PIN},
-        'stepper': dict(zip(PIN_FIELDS['stepper'], (*SETTINGS.stepper_pins, SETTINGS.stepper_sleep))),
+        'stepper': dict(zip(PIN_FIELDS['stepper'], (SETTINGS.stepper_step, SETTINGS.stepper_dir, SETTINGS.stepper_enable, SETTINGS.stepper_sleep))),
         'distance': {'trig': SETTINGS.sensor_trig, 'echo': SETTINGS.sensor_echo},
         'rgb': {'red': RGB.RGB_RED_PIN, 'green': RGB.RGB_GREEN_PIN,
                 'blue': RGB.RGB_BLUE_PIN, 'button': RGB.BUTTON_PIN},
@@ -191,8 +191,8 @@ def run_test(data):
     kind = data['component']
     pins = {name: pin_assignment(item) for name, item in data['pins'].items()}
     if kind == 'stepper':
-        kwargs = {'pins': tuple(pins[name] for name in ('a1','a2','b1','b2')),
-                  'sleep_pin': pins['sleep']}
+        kwargs = dict(step_pin=pins['step'], dir_pin=pins['direction'],
+                      enable_pin=pins['enable'], sleep_pin=pins['sleep'])
     else:
         kwargs = pins
     if kind == 'rgb' and not data['button']:
@@ -249,10 +249,12 @@ class TestManager:
                         owned[key].close(value=self.idle_values.pop(key,False))
                         del owned[key]
             for assignment in assignments:
+                value = inactive or (data['component']=='stepper' and
+                                     assignment == pin_assignment(data['pins']['enable']))
                 if assignment not in self.idle_pins:
-                    self.idle_pins[assignment] = Pin(assignment, output=True, initial=inactive)
-                self.idle_values[assignment] = inactive
-                self.idle_pins[assignment].write(inactive)
+                    self.idle_pins[assignment] = Pin(assignment, output=True, initial=value)
+                self.idle_values[assignment] = value
+                self.idle_pins[assignment].write(value)
             for assignment in inputs:
                 if assignment not in self.idle_inputs:
                     self.idle_inputs[assignment] = Pin(assignment, output=False)
@@ -330,6 +332,8 @@ class TestManager:
             elif not running and self.selection is not None:
                 if not self.idle_pins:
                     state += ' · inputs only'
+                elif self.selection['component']=='stepper':
+                    state += ' · driver disabled (ENABLE HIGH, SLEEP LOW)'
                 elif any(self.idle_values.values()):
                     state += ' · RGB outputs HIGH (off)'
                 else:

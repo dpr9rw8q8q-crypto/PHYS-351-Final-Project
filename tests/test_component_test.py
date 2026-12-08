@@ -19,7 +19,7 @@ from tools.demo_hardware import DemoGPIO, DemoExpander, DemoLGPIO
 
 
 def settings(kind, source='gpio'):
-    defaults={'servo':[13],'valve':[21],'dc':[12],'stepper':[4,22,13,19,26], 'distance':[16,27],
+    defaults={'servo':[13],'valve':[21],'dc':[12],'stepper':[4,22,13,26], 'distance':[16,27],
               'rgb':[6,16,20], 'acceleration':[23], 'io':[0], 'valves':[5,6,7]}
     return {'component':kind,'seconds':1,'active_high':True,'pins':{name:{'type':source,'number':number,'address':88}
         for name,number in zip(tester.PIN_FIELDS[kind],defaults[kind])}}
@@ -44,11 +44,11 @@ class ComponentTesterTests(unittest.TestCase):
 
     def test_expander_address_and_i2c_conflict(self):
         d=settings('stepper')
-        d['pins']['a1']={'type':'expander','number':0,'address':88}
-        d['pins']['a2']['number']=2
+        d['pins']['step']={'type':'expander','number':0,'address':88}
+        d['pins']['direction']['number']=2
         with self.assertRaisesRegex(ValueError,'reserved for I2C'):tester.validate(d)
-        d['pins']['a2']['number']=22
-        self.assertEqual(tester.validate(d)['pins']['a1']['address'],88)
+        d['pins']['direction']['number']=22
+        self.assertEqual(tester.validate(d)['pins']['step']['address'],88)
 
     def test_all_component_workers_use_drivers_and_close_outputs(self):
         acceleration=Mock()
@@ -119,7 +119,7 @@ class ComponentTesterTests(unittest.TestCase):
 
 
 class IdleOutputTests(unittest.TestCase):
-    def test_menu_claims_only_outputs_low_on_both_boards_and_releases_on_back(self):
+    def test_menu_claims_outputs_inactive_on_both_boards_and_releases_on_back(self):
         for kind in tester.COMPONENTS:
             for source in ('gpio', 'expander'):
                 if kind in ('distance','acceleration','servo') and source=='expander':
@@ -135,7 +135,8 @@ class IdleOutputTests(unittest.TestCase):
                         expected=0 if kind=='acceleration' else 1 if kind=='distance' else len(tester.PIN_FIELDS[kind])
                         self.assertEqual(sum(call.kwargs.get('output') for call in pin_class.call_args_list), expected)
                         for call in pin_class.call_args_list:
-                            self.assertEqual(call.kwargs, {'output':True,'initial':False} if call.kwargs['output'] else {'output':False})
+                            inactive = kind=='stepper' and call.args[0]==tester.pin_assignment(data['pins']['enable'])
+                            self.assertEqual(call.kwargs, {'output':True,'initial':inactive} if call.kwargs['output'] else {'output':False})
                         pin_class.return_value.write.assert_not_called() if not expected else pin_class.return_value.write.assert_called_with(False)
                         self.assertTrue(manager.status()['prepared'])
                         manager.release()

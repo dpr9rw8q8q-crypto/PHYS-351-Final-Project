@@ -18,7 +18,8 @@ class ConveyorTests(unittest.TestCase):
         motor,rgb=Mock(),Mock()
         with patch.object(backend,'StepperMotor',return_value=motor),patch.object(backend,'update_progress'):
             backend.move_cup(settings,rgb=rgb)
-        motor.setup_pins.assert_called_once_with(pins=settings.stepper_pins,sleep_pin=settings.stepper_sleep)
+        motor.setup_pins.assert_called_once_with(step_pin=settings.stepper_step,dir_pin=settings.stepper_dir,
+                                                 enable_pin=settings.stepper_enable,sleep_pin=settings.stepper_sleep)
         motor.move.assert_called_once_with(steps=400,step_delay=.015,direction='ccw')
         motor.close.assert_called_once()
         rgb.show.assert_called_once_with(settings.conveyor_color)
@@ -63,23 +64,28 @@ class ConveyorTests(unittest.TestCase):
         drink.assert_not_called()
         session.assert_not_called()
 
-    def test_custom_distances_keep_speed_and_phase_across_reverse_and_cleanup(self):
+    def test_custom_distances_send_pulses_both_directions_and_disable_after_each_move(self):
         from tools.demo_hardware import DemoExpander
-        from components.stepper_motor import StepperMotor
         board = DemoExpander()
-        phases = []
+        pulses = []
         def observe(delay):
-            self.assertAlmostEqual(delay, .015)
-            state = [int(board.get_pin(n).value) for n in (10,11,12,13)]
-            phases.append(StepperMotor.FULL_STEP_TABLE.index(state))
+            if delay == .002:  # Driver wake-up.
+                return
+            self.assertAlmostEqual(delay, .0075)
+            if board.get_pin(10).value:
+                pulses.append(board.get_pin(11).value)
+            self.assertFalse(board.get_pin(12).value)
+            self.assertTrue(board.get_pin(14).value)
         drink = backend.Drink(main.SETTINGS, dict(water=0,syrup1=0,syrup2=0), progress=False)
         with patch('components.pins._board', return_value=board), \
              patch('components.stepper_motor.sleep', side_effect=observe):
             drink.move_cup_right(3)
-            self.assertTrue(all(not board.get_pin(n).value for n in (10,11,12,13,14)))
+            self.assertTrue(board.get_pin(12).value)
+            self.assertTrue(all(not board.get_pin(n).value for n in (10,11,14)))
             drink.move_cup_left(3)
-        self.assertEqual(phases, [0,1,2,1,0,3])
-        self.assertTrue(all(not board.get_pin(n).value for n in (10,11,12,13,14)))
+        self.assertEqual(pulses, [True,True,True,False,False,False])
+        self.assertTrue(board.get_pin(12).value)
+        self.assertTrue(all(not board.get_pin(n).value for n in (10,11,14)))
 
     def test_invalid_and_zero_custom_steps_never_claim_hardware(self):
         drink = backend.Drink(main.SETTINGS, {}, progress=False)

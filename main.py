@@ -33,7 +33,10 @@ SETTINGS = Settings(
 
     # Motors.
     dc_pin=4,
-    stepper_pins=(expander(10), expander(11), expander(12), expander(13)),
+    # DRV8825 inputs; RESET to 3.3 V, MODE0/1/2 to GND for full steps.
+    stepper_step=expander(10),
+    stepper_dir=expander(11),
+    stepper_enable=expander(12),  # Active LOW; HIGH while idle.
     stepper_sleep=expander(14),
 
     # Valve opening times in seconds; calibrate in Comp Test.

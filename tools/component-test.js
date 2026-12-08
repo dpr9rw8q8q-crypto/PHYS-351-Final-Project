@@ -12,7 +12,7 @@ const catalog = {
     io:{title:'GPIO / AW9523',sub:'Digital output or input'}
 };
 const defaults=window.componentTestDefaults;
-const labels={angle:'Working angle (degrees)',rest_angle:'Rest angle (degrees)',water:'Water valve',syrup1:'Syrup 1 valve',syrup2:'Syrup 2 valve',cs:'SPI chip select',water_seconds:'Selected cup: water seconds',syrup1_seconds:'Syrup 1 seconds at 100%',syrup2_seconds:'Syrup 2 seconds at 100%',pin:'Control pin',a1:'Coil A1',a2:'Coil A2',b1:'Coil B1',b2:'Coil B2',sleep:'Sleep / enable',trig:'Trigger',echo:'Echo',red:'Red',green:'Green',blue:'Blue',button:'Button',seconds:'Test seconds (0.1–99)',duty:'Duty % (0–100)',frequency:'PWM Hz (1–1000)',steps:'Travel steps (1–100000)'};
+const labels={angle:'Working angle (degrees)',rest_angle:'Rest angle (degrees)',water:'Water valve',syrup1:'Syrup 1 valve',syrup2:'Syrup 2 valve',cs:'SPI chip select',water_seconds:'Selected cup: water seconds',syrup1_seconds:'Syrup 1 seconds at 100%',syrup2_seconds:'Syrup 2 seconds at 100%',pin:'Control pin',step:'STEP pulses',direction:'DIR direction',enable:'ENABLE (LOW = on)',sleep:'SLEEP (LOW = off)',trig:'Trigger',echo:'Echo',red:'Red',green:'Green',blue:'Blue',button:'Button',seconds:'Test seconds (0.1–99)',duty:'Duty % (0–100)',frequency:'PWM Hz (1–1000)',steps:'Travel steps (1–100000)'};
 let choice=null, config={}, running=false, pending=false, latest='', edit=null, value='', fresh=true, uiError=false, prepared=false, requestVersion=0;
 function escapeText(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 for(const [key,item] of Object.entries(catalog)){
@@ -60,7 +60,7 @@ function render(){
     if(choice==='stepper')html+=numeric('steps',config.steps);
     if(choice==='servo')html+=numeric('angle',config.angle)+numeric('rest_angle',config.rest_angle);
     html+='</div>';
-    if(choice==='stepper')html+=options('direction',[['cw','Clockwise'],['ccw','Counterclockwise']])+'<p class="note">Steps set conveyor travel. Seconds / steps sets the delay per step; expander communication adds overhead. Keep steps fixed while tuning speed, or increase steps for more travel. Copy the final values into main.py conveyor_steps, conveyor_seconds, and conveyor_direction. Stop releases the coils and sleep pin.</p>';
+    if(choice==='stepper')html+=options('direction',[['cw','Clockwise'],['ccw','Counterclockwise']])+'<p class="note">Steps set conveyor travel. Seconds / steps sets the delay per step; expander communication adds overhead. Keep steps fixed while tuning speed, or increase steps for more travel. Copy the final values into main.py conveyor_steps, conveyor_seconds, and conveyor_direction. DRV8825 STEP/DIR: RESET to 3.3 V; MODE0/1/2 LOW for full steps. Stop sets ENABLE HIGH and SLEEP LOW.</p>';
     if(choice==='rgb'){
         html+='<div class="color-boxes">'+colorBox('color','Idle color','When the button is released')+colorBox('pressed_color','Pressed color','While the button is held')+'</div>';
         html+='<p class="note">Runs until Stop. Releasing the button restores the idle color.</p>';
@@ -84,7 +84,7 @@ function render(){
     if(choice==='dc'&&config.pins.pin.type==='expander')html+='<p class="note">Expander motor control: choose 0% (off) or 100% (on). PWM speed control requires Pi GPIO.</p>';
     if(choice==='distance')html+='<p class="note">Native BCM pins only. Echo needs safe 3.3 V level shifting.</p>';
     if(choice!=='rgb'&&Object.values(config.pins).some(p=>p.type==='expander'))html+='<p class="note">Expander = AW9523 channel 0–15. Tap the channel number to choose a value. The board address is fixed at 0x58. I²C uses BCM 2/3.</p>';
-    if(choice!=='rgb')html+='<p class="note">Outputs stay inactive here and after Stop. Direct RGB LEDs idle HIGH (off); other outputs idle LOW. Run Test starts the component main(). Stop interrupts it and runs cleanup. Inputs remain inputs.</p>';
+    if(choice!=='rgb')html+='<p class="note">Outputs stay inactive here and after Stop. Direct RGB LEDs idle HIGH (off); DRV8825 ENABLE idles HIGH (disabled). Other outputs idle LOW. Run Test starts the component main(). Stop interrupts it and runs cleanup. Inputs remain inputs.</p>';
     $('settings').innerHTML=html; $('settings').disabled=running||pending;
     $('settings').querySelectorAll('[data-number]').forEach(button=>button.onclick=()=>openKeys(button.dataset.number,button.dataset.pin==='true'));
     $('settings').querySelectorAll('[data-source]').forEach(button=>button.onclick=()=>{const p=config.pins[button.dataset.source];p.type=button.dataset.type;if(p.number>15&&p.type==='expander')p.number=0;if(choice==='dc'&&p.type==='expander'&&![0,100].includes(config.duty))config.duty=100;render();});

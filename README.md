@@ -293,8 +293,8 @@ explicit `machine.wait_for_...` calls; their thresholds and timing come from `SE
 Right maps to CW and left to CCW; actual belt direction depends on motor wiring.
 The calibrated step delay is `conveyor_seconds / conveyor_steps`; a shorter move
 uses fewer steps at the same rate. Main now returns by the same step count after
-stirring. Step phase is remembered between moves within the same `drink`, while
-coils and sleep are released after every move. Equal reverse counts give a nominal
+stirring. The DRV8825 handles the coil sequence internally; software sends STEP
+pulses and DIR levels. ENABLE goes HIGH and SLEEP LOW after every move. Equal reverse counts give a nominal
 return, not a measured home position: belt slip, missed steps, or movement while
 unpowered require a home sensor for guaranteed positioning.
 
@@ -317,7 +317,7 @@ its red wire from a suitable external **5–6 V supply**, and connect its brown
 wire and supply ground to Pi ground. GPIO13 supplies only the control signal.
 The manufacturer specifies 4.8–6.6 V operation and 1.4 A stall current; size the
 supply for the mechanism's load. See [TowerPro's specifications](https://towerpro.com.tw/product/mg996r/).
-Expander channel 13 is a separate connection used by the conveyor. Servo control
+Expander channel 13 is now unused; it is separate from native GPIO13. Servo control
 requires a native Pi GPIO; the AW9523 digital outputs do not provide servo PWM.
 
 Editable settings in `main.py`:
@@ -363,10 +363,55 @@ an instruction to reuse its old GPIO17 wiring; this project uses your GPIO13.
 
 ## Conveyor movement and timing
 
-The stepper moves the cup **after dispensing and before stirring**. It no longer
-runs alongside the DC stirrer. `main.py` calls `move_cup(SETTINGS, rgb=machine.rgb)`;
-`main_backend.py` opens the stepper only for that movement and then releases all
-coil outputs and the sleep pin, including on Stop/Ctrl+C or a failure.
+The conveyor now uses a **DRV8825 STEP/DIR driver**. Main moves right after
+dispensing, stirs, then moves left by the same count:
+
+```python
+drink.move_cup_right(SETTINGS.conveyor_steps)
+drink.stir(SETTINGS.stir_seconds, angle=SETTINGS.servo_stir_angle)
+drink.move_cup_left(SETTINGS.conveyor_steps)
+```
+
+The component, Comp Test, Website Test, and terminal round-trip test all use the
+same pulse driver. The old four-input coil pattern has been removed. Each move
+sets DIR, wakes/enables the driver, waits 2 ms, sends the requested number of
+STEP rising edges, then disables and sleeps the driver. Each STEP high and low
+interval is at least 2 µs (DRV8825 requires 1.9 µs); pulse periods below 4 µs are
+rejected. Cleanup attempts every output after Stop/Ctrl+C, I/O errors, or partial
+setup failure. `components/pins.py` is unchanged.
+
+### DRV8825 wiring (AW9523 at 0x58, powered at 3.3 V)
+
+| DRV8825 connection | Connect to |
+| --- | --- |
+| STEP | `expander(10)` |
+| DIR | `expander(11)` |
+| EN / ENABLE / nENBL | `expander(12)`; LOW runs, HIGH disables |
+| SLP / SLEEP / nSLEEP | `expander(14)`; HIGH awake, LOW asleep |
+| RST / RESET / nRESET | Pi 3.3 V; keep HIGH, not floating |
+| M0/M1/M2 or MODE0/1/2 | GND for full-step mode |
+| GND (logic and motor) | Common Pi/expander/motor-supply ground |
+| VMOT | External motor-supply positive, within carrier ratings (8.2–45 V for Pololu) |
+| A1/A2 (or 1A/1B) | The two wires of one motor winding |
+| B1/B2 (or 2A/2B) | The two wires of the other motor winding |
+| FAULT | Leave unconnected for this code |
+
+Expander channel 13 is free. These are expander channel numbers, not physical Pi
+header positions. Connect by the labels on your carrier, not assumed board
+orientation. The motor windings connect only to driver outputs. Set the driver's
+current limit to the motor rating using the instructions for your carrier;
+sense-resistor values vary between boards, so VREF calibration is board-specific.
+Place at least a 47 µF electrolytic capacitor across VMOT/GND near a Pololu-style
+carrier, rated for the supply voltage with margin. Turn off motor power before
+connecting or disconnecting windings. Do not connect VMOT to Pi 3.3 V/5 V.
+The DRV8825 accepts 3.3 V logic and needs no external logic VDD connection; FAULT
+is an output, not an A4988-style VDD input. See [Pololu's DRV8825 wiring/current
+limit guide](https://www.pololu.com/product/2133/) and the
+[TI DRV8825 datasheet](https://www.ti.com/lit/ds/symlink/drv8825.pdf).
+
+The explicit settings in `main.py` are `stepper_step`, `stepper_dir`,
+`stepper_enable`, and `stepper_sleep`. `stepper_pins` was removed. Travel/speed:
+
 
 ```python
 conveyor_steps=200,
@@ -375,10 +420,12 @@ conveyor_direction="cw",  # cw or ccw
 ```
 
 Steps set the amount of travel. Seconds divided by steps sets the requested
-delay per step; I2C/driver overhead adds to actual elapsed time. Keep the step
+pulse period; I2C/driver overhead and wake-up add to actual elapsed time. Keep the step
 count fixed when finding a suitable speed; increase/decrease steps to change
 travel distance. The physical travel per step depends on the motor, gearing,
-and belt/pulley dimensions. No position sensor or automatic homing is implied.
+and belt/pulley dimensions. With MODE0/1/2 LOW, a 1.8° motor uses 200 pulses per
+revolution. Changing microstep straps changes travel per pulse and requires
+recalibrating counts. No position sensor or automatic homing is implied.
 
 Use **Comp Test → Stepper / conveyor** to edit travel steps (1–100000), test
 seconds (0.1–99), direction, and GPIO/expander assignments. It runs the real
@@ -420,8 +467,9 @@ Use BCM numbers in code; physical header positions are listed separately.
 | AW9523 SDA / SCL | GPIO2 / GPIO3 | 3 / 5 |
 | RGB R/G/B/button | expander 1/2/3/4 | — |
 | Water / syrup1 / syrup2 | expander 5/6/7 | — |
-| DRV8833 AIN1/AIN2/BIN1/BIN2 | expander 10/11/12/13 | — |
-| DRV8833 sleep | expander 14 | — |
+| DRV8825 STEP / DIR / ENABLE | expander 10 / 11 / 12 | — |
+| DRV8825 SLEEP | expander 14 | — |
+| DRV8825 RESET | 3.3 V | 1 or 17 |
 | DC driver PWM | GPIO4 | 7 |
 | HC-SR04 trigger / echo | GPIO5 / GPIO6 | 29 / 31 |
 | LIS3DH SCK / SCL | GPIO21 | 40 |
@@ -633,7 +681,7 @@ The launcher now prefers an interpreter providing the lgpio-backed `RPi.GPIO` mo
 
 - `main.py` checks duplicate pins and conflicts with I2C BCM2/3 before hardware setup, keeps its readable sequential loop, and stops on real hardware errors. A failed website startup is detected before sensor setup. A nonzero Chromium exit is reported instead of leaving an invisible server waiting for orders.
 - DC motor cleanup stops and destroys PWM before releasing its GPIO. This matters because [rpi-lgpio's PWM destructor also calls stop](https://rpi-lgpio.readthedocs.io/en/latest/_modules/RPi/GPIO.html). Partially initialized PWM and repeated close are handled.
-- Stepper shutdown attempts every pin even when one write/close fails. Invalid step counts, delays, direction, and duplicate coil/sleep pins are rejected. Its standalone defaults now match main.py.
+- Stepper shutdown attempts every pin even when one write/close fails. Invalid step counts, delays, direction, and duplicate STEP/DIR/ENABLE/SLEEP pins are rejected. Its standalone defaults now match main.py.
 - HC-SR04 requires two distinct native BCM GPIO pins. Its standalone trigger default now matches main.py (BCM16). The echo must be level shifted; readings under Linux are approximate. The configured 10-second no-valid-echo timeout can also expire if the sensor simply sees no reflector in range, so position/calibrate it for the intended idle environment.
 - RGB setup rejects duplicate signals, retains partial setup for cleanup, and handles active-low expander shutdown. Verify the real LED/driver polarity and external button pull-up.
 - The legacy low-level I2C driver remains for reference; application entry points now use LIS3DH_SPI.py hardware SPI1.
@@ -642,9 +690,9 @@ The launcher now prefers an interpreter providing the lgpio-backed `RPi.GPIO` mo
 
 ### Physical items that code cannot establish
 
-The current main sequence uses HC-SR04, three valves, the DC motor, and the four-input stepper driver. RGB/button now provides the live order indication and physical start confirmation. LIS3DH supplies the leveling check before physical start confirmation. MCP3008 has no driver in this project. Existing circuit images may show older pin assignments; use the current constants and updated `docs/Pin Connections.txt`.
+The current main sequence uses HC-SR04, three valves, the DC motor, and the DRV8825 STEP/DIR driver. RGB/button now provides the live order indication and physical start confirmation. LIS3DH supplies the leveling check before physical start confirmation. MCP3008 has no driver in this project. Existing circuit images may show older pin assignments; use the current constants and updated `docs/Pin Connections.txt`.
 
-For a DRV8833, the four-input stepping pattern matches its interface; it will not work unchanged with a STEP/DIR board. The [Adafruit DRV8833 board](https://learn.adafruit.com/adafruit-drv8833-dc-stepper-motor-driver-breakout-board/pinouts) has a 2.7–10.8 V motor supply range. Check motor winding current and current-limit configuration.
+The conveyor code now requires a DRV8825-compatible STEP/DIR interface; it no longer drives DRV8833 coil inputs. Set motor current limiting and full-step straps as described in the conveyor wiring section. Expander I2C overhead limits speed and timing accuracy; use native GPIO or a hardware pulse generator for faster, more consistent motion.
 
 The IRL640's [datasheet](https://www.vishay.com/docs/91305/irl640.pdf) specifies on-resistance at 4 V and 5 V gate drive, not at 3.3 V. An adequate gate driver or a switching device verified for the available logic level is needed for dependable motor operation. The valve drivers likewise must accept the expander's actual output voltage and provide coil power/flyback protection. No software test proves these electrical conditions.
 
@@ -786,4 +834,4 @@ After `light = RGBLight(); light.setup_pins()`, call `light.update_button()` reg
 Comp Test reads its initial pin assignments from the component modules at page load, using `/api/test/defaults.js`. There is no separate JavaScript pin map to keep in sync. Its RGB test calls `components.RGB.main()` with the selected pins, polarity, and colors, using the same `RGBLight.update_button()` method and 5 ms polling as the standalone script; choose released and pressed colors in the menu, or disable button color changes to test a fixed color. All desktop shortcuts and the All Apps menu dispatch through `tools/pi_launcher.py`, and each component uses the shared `components/pins.py` interface with expander address fixed at 0x58. RGB uses channels 1–4 and the three valves use 5–7, so those assignments do not overlap.
 
 
-Comp Test entry points: valve → `components.valve.main(pin, duration)`; DC → `components.DC_motor.main(pin, freq, dc, duration)`; stepper → `components.stepper_motor.main(pins, sleep_pin, steps, direction, duration)`; distance → `components.HCSR04.main(trig, echo)`; RGB → `components.RGB.main(red, green, blue, button, active_high, idle_color, pressed_color)`; accelerometer → `components.LIS3DH_SPI.main(cs)`; digital I/O → `components.pins.main(pin, mode, duration)`. These entry points remain callable with no arguments from the terminal. A stepper duration sets the delay per step; it does not replace the coil sequence with constant HIGH.
+Comp Test entry points: valve → `components.valve.main(pin, duration)`; DC → `components.DC_motor.main(pin, freq, dc, duration)`; stepper → `components.stepper_motor.main(step_pin, dir_pin, enable_pin, sleep_pin, steps, direction, duration)`; distance → `components.HCSR04.main(trig, echo)`; RGB → `components.RGB.main(red, green, blue, button, active_high, idle_color, pressed_color)`; accelerometer → `components.LIS3DH_SPI.main(cs)`; digital I/O → `components.pins.main(pin, mode, duration)`. These entry points remain callable with no arguments from the terminal. A stepper duration sets the requested STEP pulse period; it does not hold STEP constantly HIGH.

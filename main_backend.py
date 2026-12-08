@@ -17,7 +17,9 @@ from components.RGB import (
 from components.pins import check_pin_assignments, expander, require_pi
 from components.valve import SolenoidValve
 from components.servo import Servo, SERVO_PIN, REST_ANGLE, ANGLE, SETTLE_SECONDS, angle_to_duty
-from components.stepper_motor import STEPPER_PINS, STEPPER_SLEEP_PIN, StepperMotor
+from components.stepper_motor import (
+    STEPPER_STEP_PIN, STEPPER_DIR_PIN, STEPPER_ENABLE_PIN, STEPPER_SLEEP_PIN, StepperMotor,
+)
 from tools.component_feedback import ComponentFeedback
 from tools.order_progress import update_stage
 from website import RESULTS, update_progress, website_start
@@ -49,7 +51,9 @@ class Settings:
     servo_rest_angle: float = REST_ANGLE
     servo_stir_angle: float = ANGLE
     servo_settle_seconds: float = SETTLE_SECONDS
-    stepper_pins: tuple = STEPPER_PINS
+    stepper_step: object = STEPPER_STEP_PIN
+    stepper_dir: object = STEPPER_DIR_PIN
+    stepper_enable: object = STEPPER_ENABLE_PIN
     stepper_sleep: object = STEPPER_SLEEP_PIN
 
     # Leveling: gravity is included, so flat with Z pointing up is (0, 0, +1) g.
@@ -101,7 +105,7 @@ def check_settings(settings):
     check_pin_assignments(rgb=(settings.rgb_red, settings.rgb_green, settings.rgb_blue, settings.rgb_button),
                           **valve_pins(settings), sensor_trigger=settings.sensor_trig,
                           sensor_echo=settings.sensor_echo, dc_motor=settings.dc_pin, servo=settings.servo_pin,
-                          stepper=(*settings.stepper_pins, settings.stepper_sleep),
+                          stepper=(settings.stepper_step, settings.stepper_dir, settings.stepper_enable, settings.stepper_sleep),
                           accelerometer=(CLOCK_PIN, MOSI_PIN, MISO_PIN, settings.accelerometer_cs))
     validate_cs(settings.accelerometer_cs)
     if len(settings.level_target) != 3 or any(not isfinite(value) for value in settings.level_target):
@@ -133,7 +137,7 @@ def check_conveyor_settings(settings):
         raise ValueError("Conveyor direction must be cw or ccw.")
 
 
-def move_cup(settings, *, rgb=None, progress=True, steps=None, direction=None, phase=None):
+def move_cup(settings, *, rgb=None, progress=True, steps=None, direction=None):
     """Move the conveyor a fixed number of steps, then release its driver."""
     # Keep the calibrated step rate when a call changes only the travel distance.
     if steps is not None:
@@ -141,7 +145,7 @@ def move_cup(settings, *, rgb=None, progress=True, steps=None, direction=None, p
             raise ValueError("Conveyor steps must be a nonnegative integer.")
         check_conveyor_settings(settings)
         if steps == 0:
-            return phase
+            return
         settings = replace(settings, conveyor_seconds=steps * settings.conveyor_seconds / settings.conveyor_steps,
                            conveyor_steps=steps)
     if direction is not None:
@@ -155,14 +159,11 @@ def move_cup(settings, *, rgb=None, progress=True, steps=None, direction=None, p
                         duration=settings.conveyor_seconds, end_percent=99, section='progress')
     with ComponentFeedback() as components:
         motor = components.setup('Conveyor stepper', StepperMotor,
-                                 pins=settings.stepper_pins, sleep_pin=settings.stepper_sleep)
-        # Restore the last coil phase after per-action setup/cleanup.
-        if phase is not None:
-            motor._phase = phase
+                                 step_pin=settings.stepper_step, dir_pin=settings.stepper_dir,
+                                 enable_pin=settings.stepper_enable, sleep_pin=settings.stepper_sleep)
         components.run('Conveyor stepper', motor.move, steps=settings.conveyor_steps,
                        step_delay=settings.conveyor_seconds / settings.conveyor_steps,
                        direction=settings.conveyor_direction)
-        return getattr(motor, "_phase", None)
 
 
 def calculate_recipe(settings, order):
@@ -189,7 +190,6 @@ class Drink:
         self.settings, self.recipe = settings, recipe
         self.stirring, self.progress, self.rgb = stirring, progress, rgb
         self.elapsed = 0
-        self._conveyor_phase = None
         self._remaining_valves = dict(recipe)
         self.stir_duration = settings.stir_seconds + 3 * settings.servo_settle_seconds
         self.total = sum(recipe.values()) + (self.stir_duration if stirring and settings.stir_seconds > 0 else 0)
@@ -203,8 +203,8 @@ class Drink:
         self._move_cup(step_num, "ccw")
 
     def _move_cup(self, step_num, direction):
-        self._conveyor_phase = move_cup(
-            self.settings, steps=step_num, direction=direction, phase=self._conveyor_phase,
+        move_cup(
+            self.settings, steps=step_num, direction=direction,
             rgb=self.rgb, progress=self.progress)
 
     def dispense_water(self, seconds=None):

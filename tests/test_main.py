@@ -139,12 +139,12 @@ class MainTests(unittest.TestCase):
         self.assertEqual([stage[0] for stage in stages],
             ['idle','idle','ready','ready','leveling','leveling','queued','queued','water','syrup2','stirring','stirring','stirring','complete','idle','ready','ready','error'])
         # Real drivers execute 200 CW steps plus 200 CCW steps.
-        self.assertEqual(sum(call.args == (.015,) for call in sleep.call_args_list),400)
+        self.assertEqual(sum(call.args == (.0075,) for call in sleep.call_args_list),800)
         self.assertTrue(any(call.args == (8,) for call in sleep.call_args_list))
         self.assertEqual(gpio.levels,{})
-        self.assertEqual(len(board.pins),11)
-        self.assertTrue(all(not board.get_pin(n).value for n in (5,7,10,11,12,13,14)))
-        self.assertTrue(all(board.get_pin(n).value for n in (1,2,3)))
+        self.assertEqual(len(board.pins),10)
+        self.assertTrue(all(not board.get_pin(n).value for n in (5,7,10,11,14)))
+        self.assertTrue(all(board.get_pin(n).value for n in (1,2,3,12)))
         self.assertTrue(all(settings.get('demo') for stage,_,settings in stages if stage != 'water' and stage != 'syrup2' and stage != 'sugar'))
         complete = next(args[0] for stage,args,_ in stages if stage == 'complete')
         self.assertIn('No drink was dispensed',complete)
@@ -161,7 +161,7 @@ class MainTests(unittest.TestCase):
             ('setup',0), ('valve',0,8), ('close',0),
             ('setup',1), ('valve',1,.5), ('close',1),
             ('setup',2), ('stepper',200), ('close',2),
-            ('setup',3), ('servo',3,45), ('setup',4), ('dc','run',3), ('close',4), ('close',3),
+            ('setup',3), ('servo',3,entry.SETTINGS.servo_stir_angle), ('setup',4), ('dc','run',3), ('close',4), ('close',3),
             ('setup',5), ('stepper',200), ('close',5),
         ])
         self.assertIn('complete',[stage[0] for stage in stages])

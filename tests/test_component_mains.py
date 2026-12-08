@@ -40,7 +40,9 @@ class ComponentMainTests(unittest.TestCase):
                     signature(import_module(tester.COMPONENT_MODULES[kind]).main).bind(**kwargs)
                     selected={name:tester.pin_assignment(pin) for name,pin in data['pins'].items()}
                     if kind=='stepper':
-                        self.assertEqual(kwargs['pins'],tuple(selected[name] for name in ('a1','a2','b1','b2')))
+                        self.assertEqual(kwargs['step_pin'],selected['step'])
+                        self.assertEqual(kwargs['dir_pin'],selected['direction'])
+                        self.assertEqual(kwargs['enable_pin'],selected['enable'])
                         self.assertEqual(kwargs['sleep_pin'],selected['sleep'])
                     else:
                         for name,pin in selected.items():
