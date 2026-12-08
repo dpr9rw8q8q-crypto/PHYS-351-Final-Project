@@ -16,8 +16,8 @@ SETTINGS = Settings(
     button_debounce_seconds=0.02,
 
     # Three valve driver inputs.
-    water_pin=expander(5),
-    syrup1_pin=expander(6),
+    water_pin=expander(6),
+    syrup1_pin=expander(5),
     syrup2_pin=expander(7),
 
     # Ultrasonic sensor.
