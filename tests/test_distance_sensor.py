@@ -77,6 +77,73 @@ class DistanceTests(unittest.TestCase):
                     sensor.close()
                 self.assertTrue(all(call.args[1]==5 for call in write.call_args_list))
 
+    def test_setup_restarts_our_pins_and_clears_old_measurement_state(self):
+        clock = Clock()
+        sensor, backend = self.configure(clock)
+        backend.gpio.levels[12] = 1  # Another component must remain untouched.
+        sensor.last_error = 'old error'
+        sensor.last_pulse = .02
+        sensor.last_trigger = 42
+        sensor._armed = True
+        sensor._rise_tick, sensor._fall_tick = 100, 200
+        sensor._complete.set()
+        with patch.object(module.time,'sleep',clock.sleep), \
+             patch.object(module,'import_module',return_value=backend), \
+             patch.object(module,'open_header_chip',return_value=0), \
+             patch.object(backend,'gpiochip_close',wraps=backend.gpiochip_close) as close:
+            sensor.setup_pins(trig=5,echo=6)
+        close.assert_called_once_with(0)
+        self.assertEqual(backend.gpio.levels,{12:1,5:0,6:0})
+        self.assertEqual(sensor.last_error,'')
+        self.assertIsNone(sensor.last_pulse)
+        self.assertIsNone(sensor.last_trigger)
+        self.assertIsNone(sensor._rise_tick)
+        self.assertIsNone(sensor._fall_tick)
+        self.assertFalse(sensor._armed)
+        self.assertFalse(sensor._complete.is_set())
+        self.assertIn(module.STARTUP_SETTLE,clock.sleeps)
+
+    def test_startup_waits_for_an_old_echo_to_fall_without_driving_echo(self):
+        clock = Clock()
+        backend = DemoLGPIO(DemoGPIO())
+        sensor = module.HCSR04()
+        with patch.object(module,'import_module',return_value=backend), \
+             patch.object(module,'open_header_chip',return_value=0), \
+             patch.object(module.time,'sleep',clock.sleep), \
+             patch.object(module.time,'perf_counter',clock.counter), \
+             patch.object(backend,'gpio_read',side_effect=[1,1,0]), \
+             patch.object(backend,'gpio_write',wraps=backend.gpio_write) as write:
+            sensor.setup_pins(trig=5,echo=6)
+            write.assert_not_called()  # TRIG is claimed LOW; ECHO stays an input.
+            self.assertEqual(clock.sleeps,[module.STARTUP_SETTLE,.001,.001])
+            sensor.close()
+            write.assert_called_once_with(0,5,0)
+
+    def test_startup_stuck_echo_is_bounded_and_releases_partial_setup(self):
+        backend = DemoLGPIO(DemoGPIO())
+        sensor = module.HCSR04()
+        with patch.object(module,'import_module',return_value=backend), \
+             patch.object(module,'open_header_chip',return_value=0), \
+             patch.object(module.time,'sleep'), \
+             patch.object(module,'STARTUP_ECHO_TIMEOUT',0), \
+             patch.object(backend,'gpio_read',return_value=1):
+            with self.assertRaisesRegex(RuntimeError,'ECHO stayed HIGH during startup'):
+                sensor.setup_pins(trig=5,echo=6)
+        self.assertFalse(backend.gpio.levels)
+        self.assertIsNone(sensor.chip)
+        self.assertIsNone(sensor.callback)
+
+    def test_every_read_has_clean_low_high_low_trigger_and_preserves_echo_timing(self):
+        clock = Clock()
+        sensor, backend = self.configure(clock)
+        self.inject_pulse(sensor,backend,clock,.001)
+        with patch.object(module.time,'perf_counter',clock.counter), \
+             patch.object(module.time,'sleep',clock.sleep), \
+             patch.object(backend,'gpio_write',wraps=backend.gpio_write) as write:
+            self.assertAlmostEqual(sensor.read_distance(),module.SOUND_SPEED*.001/2)
+        self.assertEqual([call.args for call in write.call_args_list],[(0,17,0),(0,17,1),(0,17,0)])
+        self.assertIn(module.TRIGGER_LOW,clock.sleeps)
+
     def test_actual_pulse_distance_survives_late_python_callbacks(self):
         for meters in (.02, .05, .2, .5, .8, 2):
             with self.subTest(meters=meters):

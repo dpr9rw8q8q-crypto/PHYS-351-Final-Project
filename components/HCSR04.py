@@ -26,6 +26,9 @@ SOUND_SPEED = 343.0  # m/s at 20 degrees C
 MAX_PULSE = 0.025  # Same long-echo rejection as lab task1.py.
 INTERVAL = 0.5  # Keep above 0.060 seconds between readings.
 MIN_INTERVAL = 0.065
+STARTUP_SETTLE = 0.1  # Hold TRIG LOW before accepting a new measurement.
+STARTUP_ECHO_TIMEOUT = 0.12
+TRIGGER_LOW = 0.000010  # Establish LOW before each new trigger pulse.
 TRIGGER_PULSE = 0.000010  # Minimum trigger HIGH time.
 CALLBACK_TIMEOUT = 0.12  # Delivery allowance; pulse validity still uses MAX_PULSE.
 
@@ -74,8 +77,15 @@ class HCSR04:
         require_pi(echo, "HC-SR04 echo")
         if trig == echo:
             raise ValueError("Trigger and echo must use different BCM pins.")
-        if self.chip is not None:
-            raise RuntimeError("Sensor is already configured; close it before reconfiguring.")
+        # Release only this instance's old claims; never clear other components.
+        if self.chip is not None or self.callback is not None:
+            self.close()
+        with self._lock:
+            self._armed = False
+            self._rise_tick = self._fall_tick = None
+            self._complete.clear()
+        self.last_error = ""
+        self.last_pulse = self.last_trigger = None
         try:
             self.lgpio = import_module("lgpio")
             self.chip = open_header_chip(self.lgpio)
@@ -93,8 +103,14 @@ class HCSR04:
             # Debouncing would distort or discard short ultrasonic pulses.
             self.lgpio.gpio_set_debounce_micros(self.chip, echo, 0)
             self.callback = self.lgpio.callback(self.chip, echo, self.lgpio.BOTH_EDGES, self._on_echo)
-            self.last_trigger = None
-            time.sleep(0.1)
+            time.sleep(STARTUP_SETTLE)
+            # A preceding measurement may still be active. Wait a bounded time;
+            # ECHO is never driven by the Pi, even if it remains stuck HIGH.
+            deadline = time.perf_counter() + STARTUP_ECHO_TIMEOUT
+            while self.lgpio.gpio_read(self.chip, echo):
+                if time.perf_counter() >= deadline:
+                    raise RuntimeError("ECHO stayed HIGH during startup; check sensor power/wiring or power-cycle it.")
+                time.sleep(0.001)
         except Exception as error:
             try:
                 self.close()
@@ -125,6 +141,9 @@ class HCSR04:
         if self.lgpio.gpio_read(self.chip, self.echo):
             self.last_error = "Echo already HIGH before trigger (busy or stuck)."
             return None
+        # Re-establish an idle trigger before arming the echo measurement.
+        self.lgpio.gpio_write(self.chip, self.trig, 0)
+        time.sleep(TRIGGER_LOW)
         with self._lock:
             self._rise_tick = self._fall_tick = None
             self._complete.clear()
@@ -173,6 +192,8 @@ class HCSR04:
     def close(self):
         with self._lock:
             self._armed = False
+            self._rise_tick = self._fall_tick = None
+            self._complete.clear()
         try:
             if self.callback is not None:
                 callback, self.callback = self.callback, None
