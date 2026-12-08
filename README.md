@@ -378,14 +378,20 @@ and the TI timing specifications. Keep the Pi control voltage at 3.3 V rather
 than copying the tutorial's Arduino 5 V wiring. The tutorial's per-level delay
 is half of this driver's `step_delay`: `step_delay=.004` means 2 ms HIGH plus
 2 ms LOW. An explicit `duration` overrides that period with `duration / steps`.
-Standalone `main()` defaults to 200 full steps with a 3-second delay budget;
-`StepperMotor.move()` also defaults to 200 full steps. Movement is a finite test,
+Standalone `main()` defaults to 200 full steps CW with a 3-second delay budget.
+Edit `DEFAULT_STEPS`, `DEFAULT_DURATION`, and `DEFAULT_DIRECTION` near the top of
+`components/stepper_motor.py`, then run `python3 components/stepper_motor.py`.
+The test reads as validate timing → setup → move → automatic cleanup. Its
+`with StepperMotor()` block closes partial setup or completed movement, including
+Ctrl+C and failures, while preserving an earlier operation error. The same
+`main(...)` arguments still work from Comp Test. `StepperMotor.move()` also
+defaults to 200 full steps. Movement is a finite test,
 not the tutorial's endlessly repeating loop.
 
 The component, Comp Test, Website Test, and terminal round-trip test all use the
 same pulse driver. The old four-input coil pattern has been removed. Each move
-keeps ENABLE HIGH (disabled), selects DIR and raises SLEEP, waits 2 ms, then sets
-ENABLE LOW, waits 2 µs, and sends the requested number of
+selects DIR, raises SLEEP and drives ENABLE LOW, waits 2 ms for wake-up and
+control setup, then sends the requested number of
 STEP rising edges, then disables and sleeps the driver. Each STEP high and low
 interval is at least 2 µs (DRV8825 requires 1.9 µs); pulse periods below 4 µs are
 rejected. Cleanup attempts every output after Stop/Ctrl+C, I/O errors, or partial
@@ -682,7 +688,7 @@ To open it manually from the repository root:
 python3 tools/component_test.py
 ```
 
-The menu is `tools/component-test.html` / `tools/component-test.js`, and the worker/controller is `tools/component_test.py`. The worker passes the selected GPIO/expander assignments and test options to each component module’s own `main()` function. There are no separate hardware loops in the tester. Stop sends SIGINT (the terminal Ctrl+C equivalent) to that worker, and the component’s `finally` block closes its hardware before the settings menu reclaims inactive outputs. Setup failures also run component cleanup.
+The menu is `tools/component-test.html` / `tools/component-test.js`, and the worker/controller is `tools/component_test.py`. The worker passes the selected GPIO/expander assignments and test options to each component module’s own `main()` function. There are no separate hardware loops in the tester. Stop sends SIGINT (the terminal Ctrl+C equivalent) to that worker, and the component’s cleanup path closes its hardware before the settings menu reclaims inactive outputs. Setup failures also run component cleanup.
 
 
 `shortcuts/Comp Tools.desktop` also opens the touchscreen component tester. Copy this shortcut to the Pi desktop and keep `tools/` inside the project.

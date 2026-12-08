@@ -1,6 +1,6 @@
 """DRV8825 pulse edges, wake timing, polarity, and partial/error cleanup."""
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 from components import stepper_motor as driver
 from components.pins import expander
 from main import SETTINGS
@@ -38,7 +38,7 @@ class DRV8825Tests(unittest.TestCase):
             def sleep(seconds):
                 events.append(('sleep',seconds))
                 self.assertTrue(outputs[SLEEP].level)
-                self.assertEqual(outputs[ENABLE].level,seconds==driver.WAKE_SECONDS)
+                self.assertFalse(outputs[ENABLE].level)
                 self.assertEqual(outputs[DIR].level, direction=='cw')
             with patch.object(driver,'sleep',side_effect=sleep):
                 motor.move(steps=3,step_delay=.01,direction=direction)
@@ -57,7 +57,7 @@ class DRV8825Tests(unittest.TestCase):
     def test_interrupted_high_pulse_still_disables_and_lowers_step(self):
         events = []
         motor, outputs = self.setup_motor(events)
-        with patch.object(driver,'sleep',side_effect=[None,None,KeyboardInterrupt]):
+        with patch.object(driver,'sleep',side_effect=[None,KeyboardInterrupt]):
             with self.assertRaises(KeyboardInterrupt):
                 motor.move(steps=10)
         self.assertTrue(outputs[ENABLE].level)
@@ -72,7 +72,7 @@ class DRV8825Tests(unittest.TestCase):
                 motor.move(step_delay=period)
         with patch.object(driver,'sleep') as sleep:
             motor.move(steps=1,step_delay=.000004)
-        self.assertEqual([call.args[0] for call in sleep.call_args_list], [.002,.000002,.000002,.000002])
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [.002,.000002,.000002])
         motor.close()
 
     def test_duplicate_signals_rejected_before_claim_and_partial_setup_is_closed(self):
@@ -121,9 +121,8 @@ class DRV8825Tests(unittest.TestCase):
                 motor.move(steps=200,step_delay=period,direction=direction)
             self.assertEqual(events.count(('write',STEP,True)),200)
             self.assertEqual(sleep.call_args_list[0].args,(driver.WAKE_SECONDS,))
-            self.assertEqual(sleep.call_args_list[1].args,(driver.CONTROL_SETUP_SECONDS,))
-            self.assertEqual(len(sleep.call_args_list),402)
-            self.assertTrue(all(call.args==(period/2,) for call in sleep.call_args_list[2:]))
+            self.assertEqual(len(sleep.call_args_list),401)
+            self.assertTrue(all(call.args==(period/2,) for call in sleep.call_args_list[1:]))
             self.assertIn(('write',DIR,direction=='cw'),events)
             motor.close()
 
@@ -142,7 +141,7 @@ class DRV8825Tests(unittest.TestCase):
             if value:
                 raise OSError('disable failed')
         def pulse_error(seconds):
-            if seconds in (driver.WAKE_SECONDS,driver.CONTROL_SETUP_SECONDS):
+            if seconds == driver.WAKE_SECONDS:
                 return
             outputs[ENABLE].write.side_effect = fail_disable
             raise OSError('original pulse failure')
@@ -162,8 +161,9 @@ class DRV8825Tests(unittest.TestCase):
             motor.move()
         self.assertEqual(events.count(('write',STEP,True)),200)
         motor.close()
-        mock_motor = Mock()
+        mock_motor = MagicMock()
+        mock_motor.__enter__.return_value = mock_motor
         with patch.object(driver,'StepperMotor',return_value=mock_motor):
             driver.main()
-        mock_motor.move.assert_called_once_with(steps=200,step_delay=.015,direction='ccw')
-        mock_motor.close.assert_called_once()
+        mock_motor.move.assert_called_once_with(steps=200,step_delay=.015,direction='cw')
+        mock_motor.__exit__.assert_called_once_with(None,None,None)

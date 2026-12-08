@@ -16,14 +16,16 @@ if __package__ in (None, ""):
 from .pins import Pin, expander, check_pin_assignments
 from time import sleep
 from math import isfinite
-from sys import exc_info
 
 STEPPER_ENABLE_PIN = expander(8)  # DRV8825 nENBL: HIGH disables the motor.
 STEPPER_SLEEP_PIN = expander(9)  # nSLEEP: LOW sleeps. Wire nRESET to 3.3 V.
 STEPPER_STEP_PIN = expander(10)
 STEPPER_DIR_PIN = expander(11)
 
+# Standalone test settings: edit these, then run this file.
 DEFAULT_STEPS = 200  # One revolution for a 1.8-degree motor in full-step mode.
+DEFAULT_DURATION = 3.0
+DEFAULT_DIRECTION = "ccw"
 MIN_PULSE_SECONDS = 0.000002     # Both STEP levels must last at least 1.9 us.
 WAKE_SECONDS = 0.002            # Allow at least 1.7 ms after leaving sleep.
 
@@ -38,9 +40,31 @@ def validate_move(steps, step_delay, direction):
         raise ValueError("Direction must be cw or ccw.")
 
 
+def step_period(steps, step_delay, direction, duration=None):
+    """Convert a test duration to seconds per full step before touching hardware."""
+    if duration is not None:
+        if (type(duration) not in (int, float) or not isfinite(duration) or duration <= 0
+                or type(steps) is not int or steps <= 0):
+            raise ValueError("Use a positive duration and integer step count.")
+        step_delay = duration / steps
+    validate_move(steps, step_delay, direction)
+    return step_delay
+
+
 class StepperMotor:
     def __init__(self):
         self.pins = {}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, error, traceback):
+        # Always release partial setup too; preserve an earlier operation error.
+        try:
+            self.close()
+        except Exception:
+            if error is None:
+                raise
 
     def setup_pins(self, step_pin=STEPPER_STEP_PIN, dir_pin=STEPPER_DIR_PIN,
                    enable_pin=STEPPER_ENABLE_PIN, sleep_pin=STEPPER_SLEEP_PIN):
@@ -112,34 +136,19 @@ class StepperMotor:
             raise error
 
 
-
 def main(step_pin=STEPPER_STEP_PIN, dir_pin=STEPPER_DIR_PIN,
          enable_pin=STEPPER_ENABLE_PIN, sleep_pin=STEPPER_SLEEP_PIN,
-         steps=DEFAULT_STEPS, step_delay=0.01, direction="cw", duration=3):
-    """Run full steps, then clean up. duration overrides the requested pulse period.
-
-    Without duration, step_delay is the full HIGH+LOW period, in seconds.
-    With duration, the requested period is duration / steps. I2C adds overhead.
-    """
-    motor = StepperMotor()
+         steps=DEFAULT_STEPS, step_delay=0.01, direction=DEFAULT_DIRECTION,
+         duration=DEFAULT_DURATION):
+    """One finite full-step test. duration=None uses step_delay directly."""
     try:
-        if duration is not None:
-            if type(duration) not in (int, float) or not isfinite(duration) or duration <= 0 or type(steps) is not int or steps <= 0:
-                raise ValueError("Use a positive duration and integer step count.")
-            step_delay = duration / steps
-        validate_move(steps, step_delay, direction)
-        motor.setup_pins(step_pin=step_pin, dir_pin=dir_pin,
-                         enable_pin=enable_pin, sleep_pin=sleep_pin)
-        motor.move(steps=steps, step_delay=step_delay, direction=direction)
+        period = step_period(steps, step_delay, direction, duration)
+        with StepperMotor() as motor:
+            motor.setup_pins(step_pin=step_pin, dir_pin=dir_pin,
+                             enable_pin=enable_pin, sleep_pin=sleep_pin)
+            motor.move(steps=steps, step_delay=period, direction=direction)
     except KeyboardInterrupt:
-        print("\nProgram ended.")
-    finally:
-        original_error = exc_info()[1]
-        try:
-            motor.close()
-        except Exception:
-            if original_error is None:
-                raise
+        print("\nStepper test stopped.")
 
 
 if __name__ == "__main__":

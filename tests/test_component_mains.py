@@ -11,7 +11,7 @@ import tempfile
 import threading
 import types
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
@@ -64,7 +64,13 @@ class ComponentMainTests(unittest.TestCase):
         for kind,name in classes.items():
             module=import_module(tester.COMPONENT_MODULES[kind])
             data=tester.validate(tester.component_defaults()[kind])
-            device=Mock();device.setup_pins.side_effect=RuntimeError('Setup failed')
+            device=MagicMock() if kind=='stepper' else Mock()
+            if kind=='stepper':
+                device.__enter__.return_value=device
+                # Use the real context cleanup method with the mocked GPIO owner.
+                exit_method=module.StepperMotor.__exit__
+                device.__exit__.side_effect=lambda *args:exit_method(device,*args)
+            device.setup_pins.side_effect=RuntimeError('Setup failed')
             with self.subTest(kind=kind),patch.object(module,name,return_value=device):
                 with self.assertRaisesRegex(RuntimeError,'Setup failed'):
                     tester.run_test(data)
