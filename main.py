@@ -100,9 +100,9 @@ def main():
                 drink.dispense_water(recipe["water"])
                 drink.dispense_syrup1(recipe["syrup1"])
                 drink.dispense_syrup2(recipe["syrup2"])
-                drink.move_cup_right(SETTINGS.conveyor_steps)  # CW toward stirrer.
+                drink.move_cup_left(SETTINGS.conveyor_steps)  # CW toward stirrer.
                 drink.stir(SETTINGS.stir_seconds, angle=SETTINGS.servo_stir_angle)
-                drink.move_cup_left(SETTINGS.conveyor_steps)   # CCW back to start.
+                drink.move_cup_right(SETTINGS.conveyor_steps)   # CCW back to start.
             # Each step has already closed the hardware it used.
             machine.show_complete(SETTINGS)
 
