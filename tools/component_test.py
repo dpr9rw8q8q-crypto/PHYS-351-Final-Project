@@ -1,5 +1,6 @@
 """Touchscreen component tester. Outputs stay inactive in settings; Run activates the component."""
 import json
+from math import isfinite
 import re
 import time
 from importlib import import_module
@@ -90,10 +91,14 @@ def validate(data, *, preparing=False):
     kind = data['component']
     def number(key, low, high, default, integer=False):
         value = data.get(key, default)
-        if type(value) not in (int, float) or not low <= value <= high or (integer and int(value) != value):
-            raise ValueError(f'{key}: choose {low} to {high}.')
+        if (type(value) not in (int, float) or not isfinite(value) or value < low
+                or (high is not None and value > high) or (integer and int(value) != value)):
+            limit = f'{low} to {high}' if high is not None else f'a finite number at least {low}'
+            raise ValueError(f'{key}: choose {limit}.')
         return int(value) if integer else value
-    result = {'component':kind, 'seconds':number('seconds', .1, 99, 3), 'pins':{}}
+    valve_time = kind in ('valve','valves')
+    result = {'component':kind, 'seconds':number('seconds', 0 if valve_time else .1,
+                                              None if valve_time else 99, 3), 'pins':{}}
     if type(data.get('button',False)) is not bool or type(data.get('active_high',True)) is not bool:
         raise ValueError('Invalid switch setting.')
     result['button'] = data.get('button',False)
@@ -136,7 +141,7 @@ def validate(data, *, preparing=False):
         result['settle_seconds'] = number('settle_seconds',0,10,SETTLE_SECONDS)
     if kind=='valves':
         for key in ('water_seconds','syrup1_seconds','syrup2_seconds'):
-            result[key] = number(key, 0, 99, 1)
+            result[key] = number(key, 0, None, 1)
         result['sweetness'] = number('sweetness',0,100,50,True)
         result['size'] = data.get('size','small')
         result['beverage'] = data.get('beverage','syrup1')

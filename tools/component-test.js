@@ -12,8 +12,9 @@ const catalog = {
     io:{title:'GPIO / AW9523',sub:'Digital output or input'}
 };
 const defaults=window.componentTestDefaults;
-const labels={angle:'Working angle (degrees)',rest_angle:'Rest angle (degrees)',water:'Water valve',syrup1:'Syrup 1 valve',syrup2:'Syrup 2 valve',cs:'SPI chip select',water_seconds:'Selected cup: water seconds',syrup1_seconds:'Syrup 1 seconds at 100%',syrup2_seconds:'Syrup 2 seconds at 100%',pin:'Control pin',step:'STEP pulses',direction:'DIR direction',enable:'ENABLE (LOW = on)',sleep:'SLEEP (LOW = off)',trig:'Trigger',echo:'Echo',red:'Red',green:'Green',blue:'Blue',button:'Button',seconds:'Test seconds (0.1–99)',duty:'Duty % (0–100)',frequency:'PWM Hz (1–1000)',steps:'Full steps (1–100000)'};
+const labels={angle:'Working angle (degrees)',rest_angle:'Rest angle (degrees)',water:'Water valve',syrup1:'Syrup 1 valve',syrup2:'Syrup 2 valve',cs:'SPI chip select',water_seconds:'Selected cup: water seconds',syrup1_seconds:'Syrup 1 seconds at 100%',syrup2_seconds:'Syrup 2 seconds at 100%',pin:'Control pin',step:'STEP pulses',direction:'DIR direction',enable:'ENABLE (LOW = on)',sleep:'SLEEP (LOW = off)',trig:'Trigger',echo:'Echo',red:'Red',green:'Green',blue:'Blue',button:'Button',seconds:'Test seconds',duty:'Duty % (0–100)',frequency:'PWM Hz (1–1000)',steps:'Full steps (1–100000)'};
 let choice=null, config={}, running=false, pending=false, latest='', edit=null, value='', fresh=true, uiError=false, prepared=false, requestVersion=0;
+function isValveDuration(name){return (choice==='valve'&&name==='seconds')||(choice==='valves'&&['water_seconds','syrup1_seconds','syrup2_seconds'].includes(name));}
 function escapeText(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 for(const [key,item] of Object.entries(catalog)){
     const button=document.createElement('button');
@@ -53,6 +54,7 @@ function render(){
     }
     if(['valve','dc','stepper','servo'].includes(choice)||(choice==='io'&&config.mode==='pulse'))html+=numeric('seconds',config.seconds);
     else if(!['rgb','valves'].includes(choice))html+='<p class="note">Runs the component main() loop until Stop.</p>';
+    if(choice==='valve')html+='<p class="note">Valve seconds: any finite value of 0 or more, with no fixed maximum. 0 keeps it off. Stop closes the valve early.</p>';
     if(choice==='dc'){
         html+=numeric('duty',config.duty);
         if(config.pins.pin.type==='gpio')html+=numeric('frequency',config.frequency);
@@ -75,7 +77,7 @@ function render(){
         html+='</div><p class="note">Test target</p>'+options('target',[['drink','Complete drink'],['water','Water only'],['syrup1','Syrup 1 only'],['syrup2','Syrup 2 only']]);
         html+='<p class="note">Drink flavor</p>'+options('beverage',[['water','Water'],['syrup1','Syrup 1'],['syrup2','Syrup 2']]);
         html+='<p class="note">Cup size: water only</p>'+options('size',[['small','Small'],['medium','Medium'],['large','Large']]);
-        html+='<p class="note">Sweetness: selected syrup only</p>'+options('sweetness',[[0,'0%'],[25,'25%'],[50,'50%'],[75,'75%'],[100,'100%']]);
+        html+='<p class="note">Valve seconds have no fixed maximum; 0 keeps a valve off. Sweetness: selected syrup only</p>'+options('sweetness',[[0,'0%'],[25,'25%'],[50,'50%'],[75,'75%'],[100,'100%']]);
         html+='<p class="note">Complete drink always adds water, then the selected syrup. Syrup time = 100% time × sweetness. Motors stay off. Changing cup size loads its water time from main.py; edit the time above to calibrate it. Copy your final times to main.py. Stop closes all valves.</p>';
     }
     if(choice==='servo')html+='<p class="note">GPIO13 (physical 33) by default. Move to the working angle, hold for Test seconds, then return to rest. PWM keeps the angle held. Stop also returns to rest before releasing GPIO. Range '+config.angle_min+'° to '+config.angle_max+'° is the command range, not verified travel. Beyond -83° to +75° uses estimates; PWM is bounded to 0.5–2.5 ms, so larger commands can saturate. Verify clearance and stop if the servo buzzes or stalls. Power from an external 5–6 V supply with shared ground.</p>';
@@ -107,15 +109,16 @@ for(const key of ['1','2','3','4','5','6','7','8','9','Clear','0','⌫','.','±'
         else if(key==='.'){
             if(edit.pin||['steps','frequency'].includes(edit.name))return;
             if(fresh)value='';if(!value.includes('.'))value=(value||'0')+'.';fresh=false;
-        }else{if(fresh)value='';if(value.length<8)value+=key;fresh=false;}
+        }else{if(fresh)value='';if(isValveDuration(edit.name)||value.length<8)value+=key;fresh=false;}
         $('key-value').textContent=value||'0';
     };$('keys').append(b);
 }
 $('key-done').onclick=()=>{
     if(!edit)return;
-    const n=Number(value); const max=edit.pin?(config.pins[edit.name].type==='gpio'?27:15):({seconds:99,duty:100,frequency:1000,steps:100000,angle:config.angle_max,rest_angle:config.angle_max,water_seconds:99,syrup1_seconds:99,syrup2_seconds:99}[edit.name]);
-    const min=['angle','rest_angle'].includes(edit.name)?config.angle_min:edit.pin||edit.name==='duty'||edit.name.endsWith('_seconds')?0:edit.name==='seconds'?.1:1;
-    if(value===''||!Number.isFinite(n)||n<min||n>max||((edit.pin||['steps','frequency'].includes(edit.name))&&!Number.isInteger(n))){$('key-value').textContent=`Use ${min}–${max}`;fresh=true;return;}
+    const valveTime=!edit.pin&&isValveDuration(edit.name);
+    const n=Number(value); const max=valveTime?Infinity:edit.pin?(config.pins[edit.name].type==='gpio'?27:15):({seconds:99,duty:100,frequency:1000,steps:100000,angle:config.angle_max,rest_angle:config.angle_max,water_seconds:99,syrup1_seconds:99,syrup2_seconds:99}[edit.name]);
+    const min=valveTime?0:['angle','rest_angle'].includes(edit.name)?config.angle_min:edit.pin||edit.name==='duty'||edit.name.endsWith('_seconds')?0:edit.name==='seconds'?.1:1;
+    if(value===''||!Number.isFinite(n)||n<min||n>max||((edit.pin||['steps','frequency'].includes(edit.name))&&!Number.isInteger(n))){$('key-value').textContent=Number.isFinite(max)?`Use ${min}–${max}`:'Use a finite number of seconds ≥ 0';fresh=true;return;}
     if(edit.pin)config.pins[edit.name].number=n;else config[edit.name]=n;
     if(edit.name==='water_seconds')config.water_times[config.size]=n;
     $('keypad').hidden=true;edit=null;render();

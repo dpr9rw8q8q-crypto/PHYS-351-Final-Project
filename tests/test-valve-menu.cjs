@@ -8,6 +8,7 @@ const root = path.join(__dirname, '..');
 const defaults = JSON.parse(execFileSync('python3', ['-c', 'import json; from tools.component_test import component_defaults; print(json.dumps(component_defaults()))'], {cwd:root, encoding:'utf8'}));
 // Pin assignments are editable in main.py; verify the menu follows them.
 const stepperPins = JSON.parse(execFileSync('python3', ['-c', 'import json; from main import SETTINGS; print(json.dumps([pin.number for pin in (SETTINGS.stepper_step, SETTINGS.stepper_dir, SETTINGS.stepper_enable, SETTINGS.stepper_sleep)]))'], {cwd:root, encoding:'utf8'}));
+const valvePins = JSON.parse(execFileSync('python3', ['-c', 'import json; from main import SETTINGS; print(json.dumps([pin.number for pin in (SETTINGS.water_pin, SETTINGS.syrup1_pin, SETTINGS.syrup2_pin)]))'], {cwd:root, encoding:'utf8'}));
 class Element {
     constructor() { this.children=[]; this.dataset={}; this.hidden=false; }
     set innerHTML(html) {
@@ -41,7 +42,7 @@ class Element {
     assert.equal(get('menu').children.length,9);
     run("select('valves')"); await flush();
     assert.deepEqual(Object.keys(requests.at(-1).data.pins),['water','syrup1','syrup2']);
-    assert.deepEqual(Object.values(requests.at(-1).data.pins).map(p=>p.number),[5,6,7]);
+    assert.deepEqual(Object.values(requests.at(-1).data.pins).map(p=>p.number),valvePins);
     option('size','large').onclick(); await flush();
     assert.equal(requests.at(-1).data.water_seconds,defaults.valves.water_times.large);
     const largeWater=requests.at(-1).data.water_seconds;
@@ -54,11 +55,30 @@ class Element {
     option('size','small').onclick(); await flush();
     option('size','large').onclick(); await flush();
     assert.equal(requests.at(-1).data.water_seconds,7.25);
+    for(const field of ['water_seconds','syrup1_seconds','syrup2_seconds']) {
+        run(`openKeys('${field}',false); value='3600.5'`);get('key-done').onclick();await flush();
+        assert.equal(requests.at(-1).data[field],3600.5);
+    }
+    run("openKeys('water_seconds',false); value=''; fresh=false");
+    for(const digit of '123456789')get('keys').children.find(button=>button.textContent===digit).onclick();
+    get('key-done').onclick();await flush();
+    assert.equal(requests.at(-1).data.water_seconds,123456789);
+    run("openKeys('syrup1_seconds',false); value='-1'");get('key-done').onclick();await flush();
+    assert.equal(get('key-value').textContent,'Use a finite number of seconds ≥ 0');
+    get('key-cancel').onclick();
     option('target','syrup2').onclick(); await flush();
     await get('start').onclick();
     assert.equal(requests.at(-1).url,'/api/test/start');
     assert.equal(requests.at(-1).data.target,'syrup2');
     assert.equal(requests.at(-1).data.sweetness,25);
+    run("select('valve')");await flush();
+    for(const seconds of [0,.001,180,3600.5]) {
+        run(`openKeys('seconds',false); value='${seconds}'`);get('key-done').onclick();await flush();
+        assert.equal(requests.at(-1).data.seconds,seconds);
+    }
+    run("openKeys('seconds',false); value='Infinity'");get('key-done').onclick();await flush();
+    assert.equal(get('key-value').textContent,'Use a finite number of seconds ≥ 0');
+    get('key-cancel').onclick();
     run("select('acceleration')"); await flush();
     assert.deepEqual(Object.keys(requests.at(-1).data.pins),['cs']);
     assert.equal(requests.at(-1).data.pins.cs.number,23);

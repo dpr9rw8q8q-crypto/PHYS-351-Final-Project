@@ -530,6 +530,12 @@ syrup times represent 100% sweetness. Changing cup size loads its time from
 `main.py`. Complete drink runs water followed by the selected syrup. Water only,
 Syrup 1 only, and Syrup 2 only allow isolated valve measurements. Motors stay off.
 
+Valve opening times accept decimals and values longer than 99 seconds (for
+example, 120 or 300.5). There is no fixed application maximum; negative and
+nonfinite values are rejected. Main settings and terminal valve tests already
+use the same nonnegative-duration model. Valve outputs still return LOW when
+the requested wait completes, on Stop/Ctrl+C, or after a handled failure.
+
 Run starts one test; Stop interrupts it and attempts cleanup. All three valves
 stay LOW while the settings menu is open and after the test. Timing edits stay
 in the test session; copy the calibrated values into `main.py` when satisfied.
@@ -719,7 +725,7 @@ Copy `shortcuts/comp test.desktop` to the Pi desktop and allow launching if prom
 1. Choose **Solenoid valve**, **DC motor**, **Stepper motor**, **Ultrasonic sensor**, **RGB light / button**, **Accelerometer**, or **GPIO / AW9523**.
 2. Tap a number to open the on-screen keypad. Tap digits, then **Done**. No keyboard is required.
 3. **BCM** means a native Pi GPIO number (0–27), not a physical header position. Each pin has **Pi GPIO** and **Expander** buttons. Choose **Expander**, then tap its channel number to enter 0–15. The expander address is fixed at **0x58**; no address selection is needed. Ultrasonic signals require native GPIO. LIS3DH uses hardware SPI1 on BCM19/20/21, with CS BCM23; enable the SPI1 overlay as described above.
-4. Adjust pins, motor duty/frequency, step count/direction, RGB colors/button, or digital input/output mode. Timed valve, motor, stepper, and digital output tests accept a duration up to 99 seconds. RGB, distance, acceleration, and digital input loops run until Stop.
+4. Adjust pins, motor duty/frequency, step count/direction, RGB colors/button, or digital input/output mode. Valve and water/syrup calibration durations accept any finite nonnegative number of seconds, with no fixed maximum; 0 keeps the valve off. Motor, stepper, servo, and digital output timed tests retain their existing duration limits. RGB, distance, acceleration, and digital input loops run until Stop.
 5. Press **Run Test**. **Details** shows readings, tracebacks, and cleanup messages. **Stop** interrupts the test and attempts output shutdown; **×** stops an active test and closes the tester.
 
 The solenoid test works for water, syrup 1, or syrup 2: choose that valve's actual signal pin. DC PWM requires a native GPIO; expander DC control accepts only 0% or 100%. The tester rejects duplicate pins and native BCM 2/3 assignments that would conflict with an expander used in the same test. Other processes, enabled peripherals, and touchscreen wiring can still reserve a GPIO.
@@ -814,7 +820,7 @@ Error Logs and GPIO Report now open in a dedicated browser viewer on the same Pi
 
 ### Component duration and Cancel
 
-Comp Test accepts **0.1 through 99 seconds** for timed valve, DC motor, stepper, and digital output tests. Continuous RGB/sensor/digital input main loops have no duration field and run until Stop. **Stop** interrupts the current test while keeping the tester open. **Cancel** (also available as **Cancel & close** in Details) interrupts a running test, attempts component shutdown, and closes the tester browser. The header × performs the same Cancel action.
+Comp Test valve durations have **no fixed maximum**: enter a finite value of **0 or more seconds**, including decimals, for a single valve or water/syrup calibration. Zero keeps the valve off. DC motor, servo, stepper, and digital output timed tests retain their existing 0.1–99 second limits. Continuous RGB/sensor/digital input main loops have no duration field and run until Stop. **Stop** interrupts the current test while keeping the tester open. **Cancel** (also available as **Cancel & close** in Details) interrupts a running test, attempts component shutdown, and closes the tester browser. The header × performs the same Cancel action.
 
 ### Pi animation performance
 

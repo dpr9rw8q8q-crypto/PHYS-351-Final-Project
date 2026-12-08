@@ -30,7 +30,7 @@ class ComponentTesterTests(unittest.TestCase):
         cases=[]
         d=settings('valve');d['pins']['pin']['number']=40;cases.append(d)
         d=settings('valve');d['seconds']=float('nan');cases.append(d)
-        d=settings('valve');d['seconds']=100;cases.append(d)
+        d=settings('valve');d['seconds']=-1;cases.append(d)
         d=settings('distance');d['pins']['echo']=d['pins']['trig'].copy();cases.append(d)
         d=settings('distance','expander');cases.append(d)
         d=settings('dc','expander');cases.append(d)
@@ -38,9 +38,31 @@ class ComponentTesterTests(unittest.TestCase):
         for data in cases:
             with self.subTest(data=data),self.assertRaises(ValueError):tester.validate(data)
 
-    def test_duration_accepts_99_seconds(self):
-        data=settings('valve');data['seconds']=99
-        self.assertEqual(tester.validate(data)['seconds'],99)
+    def test_valve_durations_accept_zero_fractions_and_values_above_99(self):
+        for seconds in (0,.001,.25,99,100,300,3600.5):
+            with self.subTest(seconds=seconds):
+                data=settings('valve');data['seconds']=seconds
+                self.assertEqual(tester.validate(data)['seconds'],seconds)
+                module=Mock(__name__='components.valve')
+                with patch.object(tester,'import_module',return_value=module):
+                    tester.run_test(tester.validate(data))
+                module.main.assert_called_once_with(pin=21,duration=seconds)
+
+    def test_calibration_durations_accept_long_values_and_reject_nonfinite_or_negative(self):
+        defaults=tester.component_defaults()['valves']
+        for field in ('water_seconds','syrup1_seconds','syrup2_seconds'):
+            for seconds in (0,.001,120,3600.5):
+                with self.subTest(field=field,seconds=seconds):
+                    self.assertEqual(tester.validate(dict(defaults,**{field:seconds}))[field],seconds)
+            for seconds in (-1,float('nan'),float('inf'),True,'100'):
+                with self.subTest(field=field,seconds=seconds),self.assertRaises(ValueError):
+                    tester.validate(dict(defaults,**{field:seconds}))
+        for seconds in (-1,float('nan'),float('inf'),True):
+            with self.assertRaises(ValueError):
+                tester.validate(dict(settings('valve'),seconds=seconds))
+        for kind in ('dc','stepper','servo','io'):
+            with self.subTest(kind=kind),self.assertRaises(ValueError):
+                tester.validate(dict(settings(kind),seconds=100))
 
     def test_expander_address_and_i2c_conflict(self):
         d=settings('stepper')
