@@ -40,8 +40,8 @@ SETTINGS = Settings(
     stepper_dir=expander(0),
 
     # Valve opening times in seconds; calibrate in Comp Test.
-    water_seconds={"small": 4.0, "medium": 6.0, "large": 15.0},
-    syrup_seconds={"syrup1": 1.0, "syrup2": 1.0},  # At 100% sweetness, independent of cup size.
+    water_seconds={"small": 8.0, "medium": 10.0, "large": 15.0},
+    syrup_seconds={"syrup1": 4.0, "syrup2": 4.0},  # At 100% sweetness, independent of cup size.
 
     # MG996R stirrer lift: hold this angle throughout DC stirring, then return.
     servo_pin=13,  # Physical pin 33; separate from expander channel 13.
@@ -96,7 +96,7 @@ def main():
             machine.wait_for_prepare_press(SETTINGS)
 
             with prepare_drink(SETTINGS, recipe, stirring=False, rgb=machine.rgb) as drink:
-                # Each action accepts its own amount; reorder or repeat these calls.
+                # Blocking calls: wait the full duration, then switch the valve LOW.
                 drink.dispense_water(recipe["water"])
                 drink.dispense_syrup1(recipe["syrup1"])
                 drink.dispense_syrup2(recipe["syrup2"])

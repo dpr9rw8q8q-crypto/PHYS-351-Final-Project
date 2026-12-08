@@ -142,7 +142,7 @@ class MainTests(unittest.TestCase):
         half_period = entry.SETTINGS.conveyor_seconds/entry.SETTINGS.conveyor_steps/2
         self.assertEqual(sum(call.args == (half_period,) for call in sleep.call_args_list),
                          4*entry.SETTINGS.conveyor_steps)
-        self.assertTrue(any(call.args == (8,) for call in sleep.call_args_list))
+        self.assertTrue(any(call.args == (entry.SETTINGS.water_seconds['large'],) for call in sleep.call_args_list))
         self.assertEqual(gpio.levels,{})
         self.assertEqual(len(board.pins),10)
         self.assertTrue(all(not board.get_pin(n).value for n in (5,7,entry.SETTINGS.stepper_step.number,entry.SETTINGS.stepper_dir.number,entry.SETTINGS.stepper_sleep.number)))
@@ -160,8 +160,8 @@ class MainTests(unittest.TestCase):
     def test_hardware_order_and_cleanup(self):
         stages,events,*_ = self.run_sequence()
         self.assertEqual(events, [
-            ('setup',0), ('valve',0,8), ('close',0),
-            ('setup',1), ('valve',1,.5), ('close',1),
+            ('setup',0), ('valve',0,entry.SETTINGS.water_seconds['large']), ('close',0),
+            ('setup',1), ('valve',1,entry.SETTINGS.syrup_seconds['syrup2']*.5), ('close',1),
             ('setup',2), ('stepper',entry.SETTINGS.conveyor_steps), ('close',2),
             ('setup',3), ('servo',3,entry.SETTINGS.servo_stir_angle), ('setup',4), ('dc','run',entry.SETTINGS.stir_seconds), ('close',4), ('close',3),
             ('setup',5), ('stepper',entry.SETTINGS.conveyor_steps), ('close',5),
@@ -170,12 +170,12 @@ class MainTests(unittest.TestCase):
 
     def test_plain_water_skips_syrups_and_sugar(self):
         stages,events,*_ = self.run_sequence(order={'beverage':'water','sugar':0,'size':'small'})
-        self.assertEqual([event for event in events if event[0]=='valve'],[('valve',0,4)])
+        self.assertEqual([event for event in events if event[0]=='valve'],[('valve',0,entry.SETTINGS.water_seconds['small'])])
         self.assertNotIn('sugar',[stage[0] for stage in stages])
 
     def test_syrup1_timing(self):
         _,events,*_ = self.run_sequence(order={'beverage':'syrup1','sugar':25,'size':'medium'})
-        self.assertEqual([event for event in events if event[0]=='valve'],[('valve',0,6),('valve',1,.25)])
+        self.assertEqual([event for event in events if event[0]=='valve'],[('valve',0,entry.SETTINGS.water_seconds['medium']),('valve',1,entry.SETTINGS.syrup_seconds['syrup1']*.25)])
 
     def test_each_component_setup_failure_names_component_and_closes_partial_setup(self):
         cases = [(0,'Water valve','syrup2'), (1,'Syrup 1 valve','syrup1'),
@@ -219,7 +219,7 @@ class MainTests(unittest.TestCase):
 
     def test_quit_during_dispensing_closes_outputs(self):
         stages,events,*_ = self.run_sequence(interrupted=True)
-        self.assertEqual(events, [('setup',0), ('valve',0,8), ('close',0)])
+        self.assertEqual(events, [('setup',0), ('valve',0,entry.SETTINGS.water_seconds['large']), ('close',0)])
         self.assertNotIn('complete',[stage[0] for stage in stages])
 
     def test_cleanup_failure_still_closes_other_devices_and_prevents_completion(self):
@@ -231,4 +231,4 @@ class MainTests(unittest.TestCase):
     def test_cleanup_failure_preserves_original_operation_error(self):
         _, events, _, _, _, error = self.run_sequence(run_failure=0, cleanup_failure=0)
         self.assertIn('Water valve operation failed', str(error))
-        self.assertEqual(events, [('setup',0), ('valve',0,8), ('close',0)])
+        self.assertEqual(events, [('setup',0), ('valve',0,entry.SETTINGS.water_seconds['large']), ('close',0)])

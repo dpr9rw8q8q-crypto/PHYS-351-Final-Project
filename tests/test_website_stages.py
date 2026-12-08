@@ -36,7 +36,8 @@ class WebsiteStageTests(unittest.TestCase):
         @contextmanager
         def prepare(settings,recipe):
             self.assertIs(settings,app.SETTINGS)
-            self.assertEqual(recipe,dict(water=6,syrup1=.25,syrup2=0))
+            self.assertEqual(recipe,dict(water=app.SETTINGS.water_seconds['medium'],
+                                         syrup1=app.SETTINGS.syrup_seconds['syrup1']*.25,syrup2=0))
             yield drink
         with patch.object(app,'TestSession') as session, patch.object(app.backend,'prepare_drink',side_effect=prepare), \
              patch.object(app.backend,'update_progress') as progress:
