@@ -74,16 +74,17 @@ class StepperMotor:
         for name in ('enable', 'sleep', 'step', 'direction'):
             self.pins[name] = Pin(assignments[name], output=True, initial=name == 'enable')
 
-    def move(self, steps=DEFAULT_STEPS, step_delay=0.01, direction="cw"):
+    def move(self, steps=DEFAULT_STEPS, step_delay=0.01, direction="cw", duration=None):
         """One distance unit = one full step = one STEP rising edge.
 
         steps is an exact integer count in either direction, with no rounding.
         step_delay is seconds per full step (HIGH + LOW), not a distance unit.
+        Optional duration sets that period to duration / steps, as main() does.
 
         Tie MODE0/1/2 LOW for full steps. I2C transfers and Linux scheduling add
         overhead; this is suitable for slow conveyors, not precise pulse timing.
         """
-        validate_move(steps, step_delay, direction)
+        step_delay = step_period(steps, step_delay, direction, duration)
         if len(self.pins) != 4:
             raise RuntimeError("Call setup_pins before moving the stepper.")
         if steps == 0:

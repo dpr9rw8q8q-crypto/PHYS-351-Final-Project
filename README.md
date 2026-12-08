@@ -156,17 +156,18 @@ order = machine.wait_for_order(SETTINGS)
 recipe = calculate_recipe(SETTINGS, order)
 machine.wait_for_level(SETTINGS)
 machine.wait_for_prepare_press(SETTINGS)
-with prepare_drink(SETTINGS, recipe, rgb=machine.rgb) as drink:
+with prepare_drink(SETTINGS, recipe, stirring=False, rgb=machine.rgb) as drink:
     drink.dispense_water(recipe["water"])
     drink.dispense_syrup1(recipe["syrup1"])
     drink.dispense_syrup2(recipe["syrup2"])
-    with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
-        motor.move(steps=SETTINGS.conveyor_steps, step_delay=SETTINGS.conveyor_seconds / SETTINGS.conveyor_steps,
-                   direction="cw")
-    drink.stir(SETTINGS.stir_seconds, angle=SETTINGS.servo_stir_angle)
-    with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
-        motor.move(steps=SETTINGS.conveyor_steps, step_delay=SETTINGS.conveyor_seconds / SETTINGS.conveyor_steps,
-                   direction="ccw")
+
+# All dispensing has finished; each used valve is already closed.
+with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
+    motor.move(steps=270, duration=7, direction="cw")
+stir(SETTINGS, seconds=SETTINGS.stir_seconds,
+     angle=SETTINGS.servo_stir_angle, rgb=machine.rgb)
+with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
+    motor.move(steps=270, duration=7, direction="ccw")
 ```
 
 The sequence is: set up RGB → start website → detect customer → wait for Begin
@@ -383,13 +384,20 @@ only prepares hardware and feedback; the yielded object is the component
 
 ```python
 with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
-    motor.move(steps=SETTINGS.conveyor_steps, step_delay=SETTINGS.conveyor_seconds / SETTINGS.conveyor_steps,
-               direction="cw")
-drink.stir(SETTINGS.stir_seconds, angle=SETTINGS.servo_stir_angle)
+    motor.move(steps=270, duration=7, direction="cw")
+stir(SETTINGS, seconds=SETTINGS.stir_seconds,
+     angle=SETTINGS.servo_stir_angle, rgb=machine.rgb)
 with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
-    motor.move(steps=SETTINGS.conveyor_steps, step_delay=SETTINGS.conveyor_seconds / SETTINGS.conveyor_steps,
-               direction="ccw")
+    motor.move(steps=270, duration=7, direction="ccw")
 ```
+
+The main conveyor/stirring block is outside `prepare_drink`: every dispense call
+finishes and its valve closes before the first move. Its explicit 270-step,
+7-second-per-leg commands are independent of drink, cup size, sweetness, and
+tester calibration settings. `stir()` runs the servo/DC hardware independently
+of the recipe. Dispensing failures stop the sequence before any conveyor move.
+`duration=7` requests a 7-second pulse-delay budget; wake-up and I2C overhead add
+to actual elapsed time while all 270 steps are retained.
 
 The full-step sequence was checked against the linked
 [Last Minute Engineers tutorial](https://lastminuteengineers.com/drv8825-stepper-motor-driver-arduino-tutorial/)

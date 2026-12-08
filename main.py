@@ -1,6 +1,6 @@
 """Tea maker: edit these settings, then read the order sequence below."""
 from components.pins import expander
-from main_backend import Settings, Session, calculate_recipe, prepare_drink, prepare_conveyor
+from main_backend import Settings, Session, calculate_recipe, prepare_drink, prepare_conveyor, stir
 
 # BCM numbers for Pi pins; expander(n) for AW9523 channels at 0x58.
 SETTINGS = Settings(
@@ -95,21 +95,21 @@ def main():
             # Then wait for a fresh press of the physical RGB button.
             machine.wait_for_prepare_press(SETTINGS)
 
-            with prepare_drink(SETTINGS, recipe, rgb=machine.rgb) as drink:
+            with prepare_drink(SETTINGS, recipe, stirring=False, rgb=machine.rgb) as drink:
                 # Each action accepts its own amount; reorder or repeat these calls.
                 drink.dispense_water(recipe["water"])
                 drink.dispense_syrup1(recipe["syrup1"])
                 drink.dispense_syrup2(recipe["syrup2"])
-                # Direct call to components.stepper_motor.StepperMotor.move().
-                with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
-                    motor.move(steps=SETTINGS.conveyor_steps,
-                               step_delay=SETTINGS.conveyor_seconds / SETTINGS.conveyor_steps,
-                               direction="cw")
-                drink.stir(SETTINGS.stir_seconds, angle=SETTINGS.servo_stir_angle)
-                with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
-                    motor.move(steps=SETTINGS.conveyor_steps,
-                               step_delay=SETTINGS.conveyor_seconds / SETTINGS.conveyor_steps,
-                               direction="ccw")
+            # All dispensing and valve cleanup finish before conveyor movement.
+            # These fixed moves are independent of drink, cup size, and sweetness.
+            with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
+                motor.move(steps=270, duration=7, direction="cw")
+
+            stir(SETTINGS, seconds=SETTINGS.stir_seconds,
+                 angle=SETTINGS.servo_stir_angle, rgb=machine.rgb)
+
+            with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
+                motor.move(steps=270, duration=7, direction="ccw")
             # Each step has already closed the hardware it used.
             machine.show_complete(SETTINGS)
 

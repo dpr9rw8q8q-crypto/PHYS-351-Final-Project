@@ -93,10 +93,11 @@ class OrderRGBTests(unittest.TestCase):
         drink.dispense_syrup2.side_effect = lambda seconds:events.append('syrup2')
         motor = Mock()
         motor.move.side_effect = lambda **kwargs:events.append('conveyor '+kwargs['direction'])
-        drink.stir.side_effect = lambda seconds, **kwargs:events.append('stir')
+        drink.stir.side_effect = lambda *args, **kwargs:events.append('stir')
         @contextmanager
-        def prepare(received_settings, recipe, *, rgb):
+        def prepare(received_settings, recipe, *, stirring, rgb):
             self.assertEqual(events, ['leveled','confirmed'])
+            self.assertFalse(stirring)
             self.assertIs(received_settings, settings)
             self.assertIs(rgb, session.rgb)
             self.assertEqual(recipe, {'water':8,'syrup1':.5,'syrup2':0})
@@ -109,16 +110,17 @@ class OrderRGBTests(unittest.TestCase):
             yield motor
         with patch.object(main, 'SETTINGS', settings), patch.object(main, 'Session') as cls, \
              patch.object(main, 'prepare_drink', side_effect=prepare), \
-             patch.object(main, 'prepare_conveyor', side_effect=conveyor):
+             patch.object(main, 'prepare_conveyor', side_effect=conveyor), \
+             patch.object(main, 'stir', side_effect=drink.stir) as stir:
             cls.return_value.__enter__.return_value = session
             cls.return_value.__exit__.return_value = False
             with self.assertRaises(KeyboardInterrupt): main.main()
         session.wait_for_level.assert_called_once_with(settings)
         self.assertEqual(motor.move.call_count,2)
         self.assertEqual([call.kwargs for call in motor.move.call_args_list],[
-            dict(steps=settings.conveyor_steps,step_delay=settings.conveyor_seconds/settings.conveyor_steps,direction=direction)
+            dict(steps=270,duration=7,direction=direction)
             for direction in ('cw','ccw')])
-        drink.stir.assert_called_once_with(settings.stir_seconds, angle=settings.servo_stir_angle)
+        stir.assert_called_once_with(settings, seconds=settings.stir_seconds, angle=settings.servo_stir_angle, rgb=session.rgb)
         drink.dispense_water.assert_called_once_with(8)
         drink.dispense_syrup1.assert_called_once_with(.5)
         drink.dispense_syrup2.assert_called_once_with(0)

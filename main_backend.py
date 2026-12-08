@@ -302,6 +302,12 @@ def check_seconds(seconds):
         raise ValueError("Duration must be finite and nonnegative.")
 
 
+def stir(settings, seconds=None, *, angle=None, rgb=None, progress=True):
+    """Run only the servo/DC stirrer, independently of valve choices and recipe."""
+    Drink(settings, dict(water=0, syrup1=0, syrup2=0), rgb=rgb, progress=progress).stir(
+        seconds, angle=angle)
+
+
 @contextmanager
 def prepare_drink(settings, recipe, *, stirring=True, progress=True, rgb=None):
     """Plan the drink; each step sets up and closes only the hardware it uses."""

@@ -183,3 +183,14 @@ class DRV8825Tests(unittest.TestCase):
                 self.assertEqual(call.kwargs['steps'],19)
                 self.assertAlmostEqual(call.kwargs['step_delay'],.1)
             motor.__exit__.assert_called_once_with(None,None,None)
+
+    def test_move_duration_uses_same_period_conversion_for_both_directions(self):
+        for direction in ('cw','ccw'):
+            events = []
+            motor, outputs = self.setup_motor(events)
+            with patch.object(driver,'sleep') as sleep:
+                motor.move(steps=5,duration=1,direction=direction)
+            self.assertEqual(events.count(('write',STEP,True)),5)
+            pulse_waits = [call.args[0] for call in sleep.call_args_list if call.args[0]!=driver.WAKE_SECONDS]
+            self.assertEqual(pulse_waits,[.1]*10)
+            motor.close()
