@@ -16,6 +16,7 @@ if __package__ in (None, ""):
 from .pins import Pin, expander, check_pin_assignments
 from time import sleep
 from math import isfinite
+from threading import Lock
 
 STEPPER_ENABLE_PIN = expander(8)  # DRV8825 nENBL: HIGH disables the motor.
 STEPPER_SLEEP_PIN = expander(9)  # nSLEEP: LOW sleeps. Wire nRESET to 3.3 V.
@@ -55,6 +56,7 @@ def step_period(steps, step_delay, direction, duration=None):
 class StepperMotor:
     def __init__(self):
         self.pins = {}
+        self._move_lock = Lock()
 
     def __enter__(self):
         return self
@@ -86,41 +88,49 @@ class StepperMotor:
         overhead; this is suitable for slow conveyors, not precise pulse timing.
         """
         step_delay = step_period(steps, step_delay, direction, duration)
-        if len(self.pins) != 4:
-            raise RuntimeError("Call setup_pins before moving the stepper.")
-        if steps == 0:
-            return
+        if not self._move_lock.acquire(blocking=False):
+            raise RuntimeError("A stepper move is already in progress; wait until it finishes.")
         try:
-            # Establish direction with the motor disabled and STEP held LOW.
-            self.pins['enable'].write(True)
-            self.pins['step'].write(False)
-            self.pins['direction'].write(direction == 'cw')
-            self.pins['sleep'].write(True)
-            sleep(WAKE_SECONDS)
-            # Reassert after wake-up; never reuse the preceding move's DIR level.
-            self.pins['direction'].write(direction == 'cw')
-            sleep(DIRECTION_SETUP_SECONDS)
-            self._verify_direction(direction)
-            self.pins['enable'].write(False)
-            sleep(DIRECTION_SETUP_SECONDS)
-            self._verify_direction(direction)
-            # Readback is checked at startup, not per pulse, to avoid I2C jitter.
-            for _ in range(steps):
-                self.pins['step'].write(True)
-                sleep(step_delay / 2)
-                self.pins['step'].write(False)
-                sleep(step_delay / 2)
-        except BaseException:
-            # Cleanup must not replace the original I/O error or Stop/Ctrl+C.
+            if len(self.pins) != 4:
+                raise RuntimeError("Call setup_pins before moving the stepper.")
+            if steps == 0:
+                return
             try:
+                # Establish direction with the motor disabled and STEP held LOW.
+                self.pins['enable'].write(True)
+                self.pins['step'].write(False)
+                self.pins['direction'].write(direction == 'cw')
+                self.pins['sleep'].write(True)
+                sleep(WAKE_SECONDS)
+                # Reassert after wake-up; never reuse the preceding move's DIR level.
+                self.pins['direction'].write(direction == 'cw')
+                sleep(DIRECTION_SETUP_SECONDS)
+                self._verify_direction(direction)
+                self.pins['enable'].write(False)
+                sleep(DIRECTION_SETUP_SECONDS)
+                self._verify_direction(direction)
+                # DIR is never rewritten during the pulse train. Abort on a changed
+                # readback before sending the next rising edge (extra I2C overhead).
+                for completed_steps in range(steps):
+                    self._verify_direction(direction, completed_steps=completed_steps)
+                    self.pins['step'].write(True)
+                    sleep(step_delay / 2)
+                    self.pins['step'].write(False)
+                    sleep(step_delay / 2)
+                self._verify_direction(direction, completed_steps=steps)
+            except BaseException:
+                # Cleanup must not replace the original I/O error or Stop/Ctrl+C.
+                try:
+                    self.stop()
+                except Exception:
+                    pass
+                raise
+            else:
                 self.stop()
-            except Exception:
-                pass
-            raise
-        else:
-            self.stop()
+        finally:
+            self._move_lock.release()
 
-    def _verify_direction(self, direction):
+    def _verify_direction(self, direction, *, completed_steps=0):
         """Check the GPIO/expander input level, not just the requested output."""
         expected = direction == 'cw'
         actual = bool(self.pins['direction'].read())
@@ -128,7 +138,8 @@ class StepperMotor:
             raise RuntimeError(
                 f"DIR verification failed for {direction}: expected "
                 f"{'HIGH' if expected else 'LOW'}, read {'HIGH' if actual else 'LOW'}. "
-                "No STEP pulses sent. Check DIR wiring, ground, and other hardware apps."
+                f"Aborted after {completed_steps} steps; no further STEP pulses will be sent. "
+                "Check DIR wiring, ground, and other hardware apps."
             )
 
     def stop(self):

@@ -427,11 +427,17 @@ same pulse driver. Before **every** movement (including the second order), it:
 4. Sets ENABLE LOW, waits 2 µs, and checks DIR again before the first STEP pulse.
 
 CW requires DIR HIGH; CCW requires DIR LOW. A mismatch raises a clear
-`DIR verification failed` error, sends no STEP pulses for that move, and attempts
-disable/sleep cleanup. Readback failures also stop the move. These checks read
+`DIR verification failed` error before startup sends any pulses. During movement,
+DIR is checked before every STEP rising edge and once after the final pulse. A
+change aborts the move, reports how many steps were sent, and attempts
+disable/sleep cleanup; it does not reverse or automatically retry the move. Readback failures also stop the move. These checks read
 the native GPIO or expander pin input level; they do not measure the voltage at
-the far end of a disconnected DIR wire or the motor's actual rotation. There are
-two startup readbacks per move, not extra I2C reads between every step.
+the far end of a disconnected DIR wire or the motor's actual rotation. The requested direction stays fixed
+throughout the pulse train. Each additional read uses I2C on the expander, so
+actual movement takes longer than the nominal duration and timing can vary.
+Overlapping `move()` calls on the same motor instance are rejected before they
+can change outputs. This lock cannot prevent another process or external wiring
+from changing a signal; run only one hardware app at a time.
 
 STEP high/low intervals remain at least 2 µs (DRV8825 requires 1.9 µs); periods
 below 4 µs are rejected. Cleanup attempts every output after Stop/Ctrl+C, I/O

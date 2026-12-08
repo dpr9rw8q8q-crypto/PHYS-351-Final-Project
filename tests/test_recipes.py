@@ -36,12 +36,12 @@ class RecipeTests(unittest.TestCase):
         board = DemoExpander()
         observed = []
         def observe(seconds):
-            observed.append((seconds, tuple(board.pins[n].value if n in board.pins else False for n in (5,6,7))))
+            observed.append((seconds, tuple(board.pins[n].value if n in board.pins else False for n in (SETTINGS.water_pin.number,SETTINGS.syrup1_pin.number,SETTINGS.syrup2_pin.number))))
         with patch('components.pins._board', return_value=board), patch('components.valve.sleep', side_effect=observe):
             valve_test.main(water_seconds=7.2, syrup1_seconds=2, syrup2_seconds=4,
                             beverage='syrup2', size='large', sweetness=25)
         self.assertEqual(observed, [(7.2, (True,False,False)), (1, (False,False,True))])
-        self.assertEqual(set(board.pins), {5,7})  # Unselected valve and motors were never set up.
+        self.assertEqual(set(board.pins), {SETTINGS.water_pin.number,SETTINGS.syrup2_pin.number})  # Unselected valve and motors were never set up.
         self.assertTrue(all(not pin.value for pin in board.pins.values()))
 
     def test_single_valve_mode_and_interrupt_close_all_three(self):
@@ -56,7 +56,7 @@ class RecipeTests(unittest.TestCase):
                 else:
                     valve_test.main(target='syrup1', sweetness=50, syrup1_seconds=3)
                 sleep.assert_called_once_with(1.5)
-            self.assertEqual(set(board.pins), {6})
+            self.assertEqual(set(board.pins), {SETTINGS.syrup1_pin.number})
             self.assertTrue(all(not pin.value for pin in board.pins.values()))
 
     def test_invalid_order_cannot_reach_hardware(self):

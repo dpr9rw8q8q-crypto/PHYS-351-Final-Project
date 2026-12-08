@@ -62,8 +62,11 @@ Right sends DIR HIGH (CW); left sends DIR LOW (CCW); physical direction depends
 on motor wiring. Equal reverse counts give a nominal return, not automatic homing.
 Before each move, code disables ENABLE, holds STEP LOW, sets DIR, wakes, then
 reasserts and reads DIR. It checks DIR again after enabling and before stepping.
-A mismatch aborts without STEP pulses; readback cannot prove the wire at the
-DRV8825 end is connected or confirm mechanical rotation.
+DIR is checked again before every STEP and at completion. A mismatch stops the
+move and reports the completed count; no automatic reversal/retry occurs.
+Readback cannot prove the wire at the DRV8825 end is connected or confirm rotation.
+Overlapping move() calls on the same motor object are rejected. Extra expander
+reads add I2C overhead; use one hardware app at a time.
 Stop disables ENABLE (HIGH), sets STEP LOW and SLEEP LOW, and releases pins.
 Expander I2C transfers and wake-up add overhead to timing.
 Main directly calls motor.move(): dispense -> explicit CW -> servo/DC stir

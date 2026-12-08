@@ -51,8 +51,10 @@ class DRV8825Tests(unittest.TestCase):
             self.assertEqual(len(rises),3)
             self.assertLess(events.index(('sleep',driver.WAKE_SECONDS)),rises[0])
             read_positions = [i for i,event in enumerate(events) if event[0]=='read']
-            self.assertEqual(len(read_positions),2)
-            self.assertTrue(all(i<rises[0] for i in read_positions))
+            self.assertEqual(len(read_positions),3+len(rises))
+            self.assertTrue(all(i<rises[0] for i in read_positions[:3]))
+            for index in rises:
+                self.assertEqual(events[index-1],('read',DIR,direction=='cw'))
             for index in rises:
                 self.assertEqual(events[index:index+4], [('write',STEP,True),('sleep',.005),
                                                         ('write',STEP,False),('sleep',.005)])
@@ -236,7 +238,7 @@ class DRV8825Tests(unittest.TestCase):
             first_step = events.index(('write',STEP,True))
             self.assertEqual(events[:first_step].count(('write',DIR,expected)),2)
             self.assertEqual([event for event in events[:first_step] if event[0]=='read'],
-                             [('read',DIR,expected),('read',DIR,expected)])
+                             [('read',DIR,expected)]*3)
             motor.close()
 
     def test_failed_direction_read_aborts_and_preserves_original_io_error(self):
@@ -250,3 +252,65 @@ class DRV8825Tests(unittest.TestCase):
         self.assertTrue(outputs[ENABLE].level)
         self.assertFalse(outputs[SLEEP].level)
         motor.close()
+
+    def test_direction_change_during_or_at_end_of_move_aborts_without_wrong_direction_pulse(self):
+        for direction in ('cw','ccw'):
+            for completed in (2,3):
+                with self.subTest(direction=direction,completed=completed):
+                    events = []
+                    motor, outputs = self.setup_motor(events)
+                    waits = 0
+                    def sleep(seconds):
+                        nonlocal waits
+                        if seconds==.005:
+                            waits += 1
+                            if waits==2*completed:
+                                outputs[DIR].level = direction!='cw'
+                    with patch.object(driver,'sleep',side_effect=sleep):
+                        with self.assertRaisesRegex(RuntimeError,f'Aborted after {completed} steps'):
+                            motor.move(steps=3,step_delay=.01,direction=direction)
+                    self.assertEqual(events.count(('write',STEP,True)),completed)
+                    self.assertTrue(outputs[ENABLE].level)
+                    self.assertFalse(outputs[STEP].level)
+                    self.assertFalse(outputs[SLEEP].level)
+                    self.assertFalse(motor._move_lock.locked())
+                    # Recovery is a new explicit request, not an automatic retry.
+                    with patch.object(driver,'sleep'):
+                        motor.move(steps=1,step_delay=.01,direction=direction)
+                    motor.close()
+
+    def test_overlapping_move_cannot_change_active_direction(self):
+        from threading import Event, Thread
+        for direction in ('cw','ccw'):
+            events = []
+            motor, outputs = self.setup_motor(events)
+            entered, release = Event(), Event()
+            errors = []
+            def sleep(seconds):
+                if seconds==driver.WAKE_SECONDS:
+                    entered.set()
+                    if not release.wait(timeout=2):
+                        raise RuntimeError('test timed out')
+            def move():
+                try:
+                    motor.move(steps=3,step_delay=.01,direction=direction)
+                except BaseException as error:
+                    errors.append(error)
+            with patch.object(driver,'sleep',side_effect=sleep):
+                thread = Thread(target=move)
+                thread.start()
+                try:
+                    self.assertTrue(entered.wait(timeout=1))
+                    before = list(events)
+                    with self.assertRaisesRegex(RuntimeError,'already in progress'):
+                        motor.move(steps=3,direction='ccw' if direction=='cw' else 'cw')
+                    self.assertEqual(events,before)
+                    self.assertEqual(outputs[DIR].level,direction=='cw')
+                finally:
+                    release.set()
+                    thread.join(timeout=2)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(errors,[])
+            self.assertEqual(events.count(('write',STEP,True)),3)
+            self.assertFalse(motor._move_lock.locked())
+            motor.close()
