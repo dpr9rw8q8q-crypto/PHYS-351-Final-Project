@@ -3,6 +3,12 @@ import unittest
 from unittest.mock import Mock, patch
 from components import stepper_motor as driver
 from components.pins import expander
+from main import SETTINGS
+
+STEP = driver.STEPPER_STEP_PIN.number
+DIR = driver.STEPPER_DIR_PIN.number
+ENABLE = driver.STEPPER_ENABLE_PIN.number
+SLEEP = driver.STEPPER_SLEEP_PIN.number
 
 
 class DRV8825Tests(unittest.TestCase):
@@ -28,25 +34,25 @@ class DRV8825Tests(unittest.TestCase):
         for direction in ('cw','ccw'):
             events = []
             motor, outputs = self.setup_motor(events)
-            self.assertEqual(events[0], ('initial',12,True))  # Disable before other signals.
+            self.assertEqual(events[0], ('initial',ENABLE,True))  # Disable before other signals.
             def sleep(seconds):
                 events.append(('sleep',seconds))
-                self.assertTrue(outputs[14].level)
-                self.assertFalse(outputs[12].level)
-                self.assertEqual(outputs[11].level, direction=='cw')
+                self.assertTrue(outputs[SLEEP].level)
+                self.assertFalse(outputs[ENABLE].level)
+                self.assertEqual(outputs[DIR].level, direction=='cw')
             with patch.object(driver,'sleep',side_effect=sleep):
                 motor.move(steps=3,step_delay=.01,direction=direction)
-            rises = [i for i,event in enumerate(events) if event==('write',10,True)]
+            rises = [i for i,event in enumerate(events) if event==('write',STEP,True)]
             self.assertEqual(len(rises),3)
             self.assertLess(events.index(('sleep',driver.WAKE_SECONDS)),rises[0])
             for index in rises:
-                self.assertEqual(events[index:index+4], [('write',10,True),('sleep',.005),
-                                                        ('write',10,False),('sleep',.005)])
-            self.assertEqual(events[-4:], [('write',12,True),('write',10,False),
-                                           ('write',14,False),('write',11,False)])
+                self.assertEqual(events[index:index+4], [('write',STEP,True),('sleep',.005),
+                                                        ('write',STEP,False),('sleep',.005)])
+            self.assertEqual(events[-4:], [('write',ENABLE,True),('write',STEP,False),
+                                           ('write',SLEEP,False),('write',DIR,False)])
             motor.close()
             for number, output in outputs.items():
-                output.close.assert_called_once_with(value=number==12)
+                output.close.assert_called_once_with(value=number==ENABLE)
 
     def test_interrupted_high_pulse_still_disables_and_lowers_step(self):
         events = []
@@ -54,9 +60,9 @@ class DRV8825Tests(unittest.TestCase):
         with patch.object(driver,'sleep',side_effect=[None,KeyboardInterrupt]):
             with self.assertRaises(KeyboardInterrupt):
                 motor.move(steps=10)
-        self.assertTrue(outputs[12].level)
-        self.assertFalse(outputs[10].level)
-        self.assertFalse(outputs[14].level)
+        self.assertTrue(outputs[ENABLE].level)
+        self.assertFalse(outputs[STEP].level)
+        self.assertFalse(outputs[SLEEP].level)
         motor.close()
 
     def test_minimum_pulse_width_and_bad_periods(self):
@@ -88,9 +94,21 @@ class DRV8825Tests(unittest.TestCase):
         manager = component_test.TestManager()
         with patch('components.pins._board',return_value=board):
             manager.prepare(component_test.component_defaults()['stepper'])
-            self.assertTrue(board.get_pin(12).value)
-            self.assertTrue(all(not board.get_pin(n).value for n in (10,11,14)))
+            self.assertTrue(board.get_pin(SETTINGS.stepper_enable.number).value)
+            self.assertTrue(all(not board.get_pin(n).value for n in (SETTINGS.stepper_step.number,SETTINGS.stepper_dir.number,SETTINGS.stepper_sleep.number)))
             self.assertIn('ENABLE HIGH',manager.status()['status'])
             manager.release()
-        self.assertTrue(board.get_pin(12).value)
-        self.assertTrue(all(not board.get_pin(n).value for n in (10,11,14)))
+        self.assertTrue(board.get_pin(SETTINGS.stepper_enable.number).value)
+        self.assertTrue(all(not board.get_pin(n).value for n in (SETTINGS.stepper_step.number,SETTINGS.stepper_dir.number,SETTINGS.stepper_sleep.number)))
+
+    def test_one_full_step_is_one_rising_edge_in_either_direction(self):
+        for direction in ('cw','ccw'):
+            for count in (1,17):
+                events = []
+                motor, outputs = self.setup_motor(events)
+                with patch.object(driver,'sleep'):
+                    motor.move(steps=count,step_delay=.01,direction=direction)
+                self.assertEqual(events.count(('write',STEP,True)),count)
+                self.assertEqual(events.count(('write',STEP,False)),count+1)  # Stop also ensures LOW.
+                self.assertIn(('write',DIR,direction=='cw'),events)
+                motor.close()

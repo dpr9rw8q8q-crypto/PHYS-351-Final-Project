@@ -68,24 +68,28 @@ class ConveyorTests(unittest.TestCase):
         from tools.demo_hardware import DemoExpander
         board = DemoExpander()
         pulses = []
+        step = main.SETTINGS.stepper_step.number
+        direction = main.SETTINGS.stepper_dir.number
+        enable = main.SETTINGS.stepper_enable.number
+        sleep_pin = main.SETTINGS.stepper_sleep.number
         def observe(delay):
             if delay == .002:  # Driver wake-up.
                 return
             self.assertAlmostEqual(delay, .0075)
-            if board.get_pin(10).value:
-                pulses.append(board.get_pin(11).value)
-            self.assertFalse(board.get_pin(12).value)
-            self.assertTrue(board.get_pin(14).value)
+            if board.get_pin(step).value:
+                pulses.append(board.get_pin(direction).value)
+            self.assertFalse(board.get_pin(enable).value)
+            self.assertTrue(board.get_pin(sleep_pin).value)
         drink = backend.Drink(main.SETTINGS, dict(water=0,syrup1=0,syrup2=0), progress=False)
         with patch('components.pins._board', return_value=board), \
              patch('components.stepper_motor.sleep', side_effect=observe):
             drink.move_cup_right(3)
-            self.assertTrue(board.get_pin(12).value)
-            self.assertTrue(all(not board.get_pin(n).value for n in (10,11,14)))
+            self.assertTrue(board.get_pin(enable).value)
+            self.assertTrue(all(not board.get_pin(n).value for n in (step,direction,sleep_pin)))
             drink.move_cup_left(3)
         self.assertEqual(pulses, [True,True,True,False,False,False])
-        self.assertTrue(board.get_pin(12).value)
-        self.assertTrue(all(not board.get_pin(n).value for n in (10,11,14)))
+        self.assertTrue(board.get_pin(enable).value)
+        self.assertTrue(all(not board.get_pin(n).value for n in (step,direction,sleep_pin)))
 
     def test_invalid_and_zero_custom_steps_never_claim_hardware(self):
         drink = backend.Drink(main.SETTINGS, {}, progress=False)
@@ -108,3 +112,15 @@ class ConveyorTests(unittest.TestCase):
         self.assertEqual(motor.move.call_args.kwargs['direction'], 'ccw')
         self.assertAlmostEqual(motor.move.call_args.kwargs['step_delay'], .015)
         motor.close.assert_called_once()
+
+    def test_omitting_distance_moves_exactly_one_full_step_at_calibrated_speed(self):
+        motor = Mock()
+        drink = backend.Drink(main.SETTINGS, {}, progress=False)
+        with patch.object(backend,'StepperMotor',return_value=motor):
+            drink.move_cup_right()
+            drink.move_cup_left()
+        self.assertEqual([call.kwargs['steps'] for call in motor.move.call_args_list],[1,1])
+        self.assertEqual([call.kwargs['direction'] for call in motor.move.call_args_list],['cw','ccw'])
+        for call in motor.move.call_args_list:
+            self.assertAlmostEqual(call.kwargs['step_delay'],main.SETTINGS.conveyor_seconds/main.SETTINGS.conveyor_steps)
+        self.assertEqual(motor.close.call_count,2)

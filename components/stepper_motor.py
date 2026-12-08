@@ -31,13 +31,16 @@ class StepperMotor:
             self.pins[name] = Pin(assignments[name], output=True, initial=name == 'enable')
 
     def move(self, steps=600, step_delay=0.01, direction="cw"):
-        """Send steps rising edges; step_delay is the requested pulse period.
+        """One distance unit = one full step = one STEP rising edge.
+
+        steps is an exact integer count in either direction, with no rounding.
+        step_delay is seconds per full step (HIGH + LOW), not a distance unit.
 
         Tie MODE0/1/2 LOW for full steps. I2C transfers and Linux scheduling add
         overhead; this is suitable for slow conveyors, not precise pulse timing.
         """
         if type(steps) is not int or steps < 0:
-            raise ValueError("Use a nonnegative integer step count.")
+            raise ValueError("Use a nonnegative integer full-step count; fractions are not rounded.")
         if type(step_delay) not in (int, float) or not isfinite(step_delay) or step_delay < 2 * MIN_PULSE_SECONDS:
             raise ValueError("Step period must be finite and at least 4 microseconds.")
         if direction not in ('cw', 'ccw'):

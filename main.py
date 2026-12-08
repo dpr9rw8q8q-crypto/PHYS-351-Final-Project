@@ -54,8 +54,9 @@ SETTINGS = Settings(
     dc_frequency=100,
     dc_duty=50,
 
-    # Conveyor: step count sets travel; seconds sets the delay budget for those steps.
-    conveyor_steps=200,
+    # Conveyor distance: 1 unit = 1 full motor step = 1 STEP pulse (M0/M1/M2 LOW).
+    # Integer counts only; seconds / full steps sets speed, not travel distance.
+    conveyor_steps=200,  # 200 full steps = 1 revolution for a 1.8-degree motor.
     conveyor_seconds=3.0,
     conveyor_direction="cw",  # Single-move tester; main uses right/left explicitly.
 

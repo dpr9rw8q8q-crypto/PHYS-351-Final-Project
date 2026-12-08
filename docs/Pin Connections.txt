@@ -40,8 +40,8 @@ Valve driver module is components/valve.py; components/servo.py is the MG996R.
 
 DRV8825 CONVEYOR STEPPER DRIVER (replaces DRV8833 wiring):
 STEP -> expander 10; DIR -> expander 11.
-EN / ENABLE / nENBL -> expander 12 (HIGH disables, LOW runs).
-SLP / SLEEP / nSLEEP -> expander 14 (LOW sleeps, HIGH wakes).
+EN / ENABLE / nENBL -> expander 8 (HIGH disables, LOW runs).
+SLP / SLEEP / nSLEEP -> expander 9 (LOW sleeps, HIGH wakes).
 RST / RESET / nRESET -> Pi 3.3 V (must stay HIGH).
 M0/M1/M2 (MODE0/1/2) -> GND for full-step mode.
 Expander channel 13 is now unused. Native GPIO13 remains the servo signal.
@@ -53,7 +53,9 @@ Set the carrier current limit to the motor rating before running.
 Use at least 47 uF electrolytic across VMOT/GND close to a Pololu-style carrier,
 with a voltage rating suitable for the supply. Disconnect power before rewiring.
 Do not power the motor through the Pi or expander.
-Each STEP rising edge advances one full step with M0/M1/M2 LOW.
+Movement unit: 1 full step = 1 STEP rising-edge pulse, M0/M1/M2 stay LOW.
+Counts are integers in both directions. No fractional rounding or microstepping.
+move_cup_right() / move_cup_left() without a count each send exactly 1 pulse.
 Right sends DIR HIGH (CW); left sends DIR LOW (CCW); physical direction depends
 on motor wiring. Equal reverse counts give a nominal return, not automatic homing.
 Stop disables ENABLE (HIGH), sets STEP LOW and SLEEP LOW, and releases pins.

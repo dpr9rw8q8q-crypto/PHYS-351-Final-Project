@@ -72,13 +72,15 @@ class Element {
     assert.equal(get('accel-reading-state').textContent,'Last reading · test stopped');
     run("select('stepper')");await flush();
     assert.deepEqual(Object.keys(requests.at(-1).data.pins),['step','direction','enable','sleep']);
-    assert.deepEqual(Object.values(requests.at(-1).data.pins).map(pin=>pin.number),[10,11,12,14]);
+    assert.deepEqual(Object.values(requests.at(-1).data.pins).map(pin=>pin.number),[10,11,8,9]);
     assert(get('settings').innerHTML.includes('DRV8825 STEP/DIR'));
     assert(get('settings').innerHTML.includes('ENABLE HIGH'));
     run("openKeys('steps',false); value='2400'");get('key-done').onclick();await flush();
     assert.equal(requests.at(-1).data.steps,2400);
     assert.equal(requests.at(-1).data.seconds,defaults.stepper.seconds);
     assert(get('settings').innerHTML.includes('Steps set conveyor travel'));
+    assert(get('settings').innerHTML.includes('Full steps (1–100000)'));
+    assert(get('settings').innerHTML.includes('1 unit = 1 full motor step = 1 STEP pulse'));
     run("select('servo')");await flush();
     assert.equal(requests.at(-1).data.pins.pin.number,13);
     assert.equal(get('settings').querySelectorAll('[data-source]').length,0);

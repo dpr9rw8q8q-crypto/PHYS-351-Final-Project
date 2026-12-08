@@ -130,7 +130,7 @@ def check_settings(settings):
 
 def check_conveyor_settings(settings):
     if type(settings.conveyor_steps) is not int or settings.conveyor_steps <= 0:
-        raise ValueError("Conveyor steps must be a positive integer.")
+        raise ValueError("Conveyor full steps must be a positive integer (one unit = one STEP pulse).")
     if not isfinite(settings.conveyor_seconds) or settings.conveyor_seconds <= 0:
         raise ValueError("Conveyor seconds must be positive and finite.")
     if settings.conveyor_direction not in ('cw', 'ccw'):
@@ -138,11 +138,11 @@ def check_conveyor_settings(settings):
 
 
 def move_cup(settings, *, rgb=None, progress=True, steps=None, direction=None):
-    """Move the conveyor a fixed number of steps, then release its driver."""
+    """Move an integer number of full steps (one STEP pulse per unit)."""
     # Keep the calibrated step rate when a call changes only the travel distance.
     if steps is not None:
         if type(steps) is not int or steps < 0:
-            raise ValueError("Conveyor steps must be a nonnegative integer.")
+            raise ValueError("Conveyor full steps must be a nonnegative integer; fractions are not rounded.")
         check_conveyor_settings(settings)
         if steps == 0:
             return
@@ -194,12 +194,12 @@ class Drink:
         self.stir_duration = settings.stir_seconds + 3 * settings.servo_settle_seconds
         self.total = sum(recipe.values()) + (self.stir_duration if stirring and settings.stir_seconds > 0 else 0)
 
-    def move_cup_right(self, step_num):
-        """Clockwise travel; step_num sets distance at the calibrated step rate."""
+    def move_cup_right(self, step_num=1):
+        """CW by step_num full steps; omit step_num for exactly one STEP pulse."""
         self._move_cup(step_num, "cw")
 
-    def move_cup_left(self, step_num):
-        """Counterclockwise travel; equal reverse steps nominally return the cup."""
+    def move_cup_left(self, step_num=1):
+        """CCW by step_num full steps; omit step_num for exactly one STEP pulse."""
         self._move_cup(step_num, "ccw")
 
     def _move_cup(self, step_num, direction):

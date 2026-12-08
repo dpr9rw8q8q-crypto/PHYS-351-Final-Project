@@ -271,8 +271,8 @@ its amount. Calls run in order and can be moved or repeated:
 
 | Call | Adjustable amount |
 | --- | --- |
-| `drink.move_cup_right(200)` | 200 full steps CW |
-| `drink.move_cup_left(200)` | 200 full steps CCW |
+| `drink.move_cup_right(200)` | 200 full steps CW; omit the count for 1 |
+| `drink.move_cup_left(200)` | 200 full steps CCW; omit the count for 1 |
 | `drink.dispense_water(4)` | Open water for 4 seconds |
 | `drink.dispense_syrup1(.5)` | Open syrup 1 for 0.5 seconds |
 | `drink.dispense_syrup2(.5)` | Open syrup 2 for 0.5 seconds |
@@ -386,8 +386,8 @@ setup failure. `components/pins.py` is unchanged.
 | --- | --- |
 | STEP | `expander(10)` |
 | DIR | `expander(11)` |
-| EN / ENABLE / nENBL | `expander(12)`; LOW runs, HIGH disables |
-| SLP / SLEEP / nSLEEP | `expander(14)`; HIGH awake, LOW asleep |
+| EN / ENABLE / nENBL | `expander(8)`; LOW runs, HIGH disables |
+| SLP / SLEEP / nSLEEP | `expander(9)`; HIGH awake, LOW asleep |
 | RST / RESET / nRESET | Pi 3.3 V; keep HIGH, not floating |
 | M0/M1/M2 or MODE0/1/2 | GND for full-step mode |
 | GND (logic and motor) | Common Pi/expander/motor-supply ground |
@@ -419,7 +419,25 @@ conveyor_seconds=3.0,
 conveyor_direction="cw",  # cw or ccw
 ```
 
-Steps set the amount of travel. Seconds divided by steps sets the requested
+**Movement unit: one full step = one STEP rising-edge pulse.** Keep M0/M1/M2
+LOW. Counts are whole numbers; fractional steps are rejected instead of rounded.
+The smallest command is one full step in either direction:
+
+```python
+drink.move_cup_right()     # Exactly 1 full step CW.
+drink.move_cup_left()      # Exactly 1 full step CCW.
+drink.move_cup_right(20)   # Exactly 20 full steps CW.
+drink.move_cup_left(20)    # Exactly 20 full steps CCW.
+```
+
+A 1.8° motor moves nominally 1.8° per full step and takes 200 full steps per
+revolution; use your motor's actual step angle. Cup travel per full step depends
+on gearing and pulley size and must be measured. This is a command count, not
+position feedback. Cleanup releases the motor between calls, so external load,
+backlash, or belt slip can move it; equal forward/reverse counts cannot guarantee
+an exact physical return. No microstep mode or automatic homing is enabled.
+
+Full steps set the amount of travel. Seconds divided by full steps sets the requested
 pulse period; I2C/driver overhead and wake-up add to actual elapsed time. Keep the step
 count fixed when finding a suitable speed; increase/decrease steps to change
 travel distance. The physical travel per step depends on the motor, gearing,
@@ -427,7 +445,7 @@ and belt/pulley dimensions. With MODE0/1/2 LOW, a 1.8° motor uses 200 pulses pe
 revolution. Changing microstep straps changes travel per pulse and requires
 recalibrating counts. No position sensor or automatic homing is implied.
 
-Use **Comp Test → Stepper / conveyor** to edit travel steps (1–100000), test
+Use **Comp Test → Stepper / conveyor** to edit full steps (1–100000), test
 seconds (0.1–99), direction, and GPIO/expander assignments. It runs the real
 `components.stepper_motor.main(...)`. **Details** reports actual elapsed time,
 including overhead; **Stop** interrupts movement and releases the motor. Copy
@@ -467,8 +485,8 @@ Use BCM numbers in code; physical header positions are listed separately.
 | AW9523 SDA / SCL | GPIO2 / GPIO3 | 3 / 5 |
 | RGB R/G/B/button | expander 1/2/3/4 | — |
 | Water / syrup1 / syrup2 | expander 5/6/7 | — |
-| DRV8825 STEP / DIR / ENABLE | expander 10 / 11 / 12 | — |
-| DRV8825 SLEEP | expander 14 | — |
+| DRV8825 STEP / DIR / ENABLE | expander 10 / 11 / 8 | — |
+| DRV8825 SLEEP | expander 9 | — |
 | DRV8825 RESET | 3.3 V | 1 or 17 |
 | DC driver PWM | GPIO4 | 7 |
 | HC-SR04 trigger / echo | GPIO5 / GPIO6 | 29 / 31 |
