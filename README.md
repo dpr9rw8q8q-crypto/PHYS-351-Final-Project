@@ -372,9 +372,20 @@ drink.stir(SETTINGS.stir_seconds, angle=SETTINGS.servo_stir_angle)
 drink.move_cup_left(SETTINGS.conveyor_steps)
 ```
 
+The full-step sequence was checked against the linked
+[Last Minute Engineers tutorial](https://lastminuteengineers.com/drv8825-stepper-motor-driver-arduino-tutorial/)
+and the TI timing specifications. Keep the Pi control voltage at 3.3 V rather
+than copying the tutorial's Arduino 5 V wiring. The tutorial's per-level delay
+is half of this driver's `step_delay`: `step_delay=.004` means 2 ms HIGH plus
+2 ms LOW. An explicit `duration` overrides that period with `duration / steps`.
+Standalone `main()` defaults to 200 full steps with a 3-second delay budget;
+`StepperMotor.move()` also defaults to 200 full steps. Movement is a finite test,
+not the tutorial's endlessly repeating loop.
+
 The component, Comp Test, Website Test, and terminal round-trip test all use the
 same pulse driver. The old four-input coil pattern has been removed. Each move
-sets DIR, wakes/enables the driver, waits 2 ms, sends the requested number of
+keeps ENABLE HIGH (disabled), selects DIR and raises SLEEP, waits 2 ms, then sets
+ENABLE LOW, waits 2 µs, and sends the requested number of
 STEP rising edges, then disables and sleeps the driver. Each STEP high and low
 interval is at least 2 µs (DRV8825 requires 1.9 µs); pulse periods below 4 µs are
 rejected. Cleanup attempts every output after Stop/Ctrl+C, I/O errors, or partial

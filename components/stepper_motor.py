@@ -1,4 +1,12 @@
-"""DRV8825 STEP/DIR conveyor driver, using native GPIO or AW9523 outputs."""
+"""DRV8825 full-step STEP/DIR driver, using native GPIO or AW9523 outputs.
+
+Wiring: M0/M1/M2 -> GND; RESET -> 3.3 V; shared Pi/driver/supply GND.
+ENABLE and SLEEP are controlled by this driver; motor power is external.
+Each STEP rising edge is one full step only with the mode pins held LOW.
+Pulse sequence reference (Arduino example, adapted to 3.3 V Pi controls):
+https://lastminuteengineers.com/drv8825-stepper-motor-driver-arduino-tutorial/
+Timing requirements: https://www.ti.com/lit/ds/symlink/drv8825.pdf
+"""
 if __package__ in (None, ""):
     import sys
     from pathlib import Path
@@ -8,14 +16,27 @@ if __package__ in (None, ""):
 from .pins import Pin, expander, check_pin_assignments
 from time import sleep
 from math import isfinite
+from sys import exc_info
 
 STEPPER_ENABLE_PIN = expander(8)  # DRV8825 nENBL: HIGH disables the motor.
 STEPPER_SLEEP_PIN = expander(9)  # nSLEEP: LOW sleeps. Wire nRESET to 3.3 V.
 STEPPER_STEP_PIN = expander(10)
 STEPPER_DIR_PIN = expander(11)
 
+DEFAULT_STEPS = 200  # One revolution for a 1.8-degree motor in full-step mode.
 MIN_PULSE_SECONDS = 0.000002     # Both STEP levels must last at least 1.9 us.
+CONTROL_SETUP_SECONDS = 0.000002  # DIR/ENABLE need at least 650 ns before STEP.
 WAKE_SECONDS = 0.002            # Allow at least 1.7 ms after leaving sleep.
+
+
+def validate_move(steps, step_delay, direction):
+    """Reject invalid pulse commands before claiming outputs or enabling motion."""
+    if type(steps) is not int or steps < 0:
+        raise ValueError("Use a nonnegative integer full-step count; fractions are not rounded.")
+    if type(step_delay) not in (int, float) or not isfinite(step_delay) or step_delay < 2 * MIN_PULSE_SECONDS:
+        raise ValueError("Step period must be finite and at least 4 microseconds.")
+    if direction not in ('cw', 'ccw'):
+        raise ValueError("Direction must be cw or ccw.")
 
 
 class StepperMotor:
@@ -30,7 +51,7 @@ class StepperMotor:
         for name in ('enable', 'sleep', 'step', 'direction'):
             self.pins[name] = Pin(assignments[name], output=True, initial=name == 'enable')
 
-    def move(self, steps=600, step_delay=0.01, direction="cw"):
+    def move(self, steps=DEFAULT_STEPS, step_delay=0.01, direction="cw"):
         """One distance unit = one full step = one STEP rising edge.
 
         steps is an exact integer count in either direction, with no rounding.
@@ -39,27 +60,31 @@ class StepperMotor:
         Tie MODE0/1/2 LOW for full steps. I2C transfers and Linux scheduling add
         overhead; this is suitable for slow conveyors, not precise pulse timing.
         """
-        if type(steps) is not int or steps < 0:
-            raise ValueError("Use a nonnegative integer full-step count; fractions are not rounded.")
-        if type(step_delay) not in (int, float) or not isfinite(step_delay) or step_delay < 2 * MIN_PULSE_SECONDS:
-            raise ValueError("Step period must be finite and at least 4 microseconds.")
-        if direction not in ('cw', 'ccw'):
-            raise ValueError("Direction must be cw or ccw.")
+        validate_move(steps, step_delay, direction)
         if len(self.pins) != 4:
             raise RuntimeError("Call setup_pins before moving the stepper.")
         if steps == 0:
             return
         try:
+            self.pins['enable'].write(True)  # Disable outputs during wake-up.
             self.pins['direction'].write(direction == 'cw')
             self.pins['sleep'].write(True)
-            self.pins['enable'].write(False)
-            sleep(WAKE_SECONDS)  # Also satisfies DIR and ENABLE setup time.
+            sleep(WAKE_SECONDS)
+            self.pins['enable'].write(False)  # Active LOW: now enable motor outputs.
+            sleep(CONTROL_SETUP_SECONDS)
             for _ in range(steps):
                 self.pins['step'].write(True)
                 sleep(step_delay / 2)
                 self.pins['step'].write(False)
                 sleep(step_delay / 2)
-        finally:
+        except BaseException:
+            # Cleanup must not replace the original I/O error or Stop/Ctrl+C.
+            try:
+                self.stop()
+            except Exception:
+                pass
+            raise
+        else:
             self.stop()
 
     def stop(self):
@@ -90,24 +115,33 @@ class StepperMotor:
             raise error
 
 
-
-
 def main(step_pin=STEPPER_STEP_PIN, dir_pin=STEPPER_DIR_PIN,
          enable_pin=STEPPER_ENABLE_PIN, sleep_pin=STEPPER_SLEEP_PIN,
-         steps=200, step_delay=0.01, direction="ccw", duration=3):
+         steps=DEFAULT_STEPS, step_delay=0.01, direction="ccw", duration=3):
+    """Run full steps, then clean up. duration overrides the requested pulse period.
+
+    Without duration, step_delay is the full HIGH+LOW period, in seconds.
+    With duration, the requested period is duration / steps. I2C adds overhead.
+    """
     motor = StepperMotor()
     try:
         if duration is not None:
             if type(duration) not in (int, float) or not isfinite(duration) or duration <= 0 or type(steps) is not int or steps <= 0:
                 raise ValueError("Use a positive duration and integer step count.")
             step_delay = duration / steps
+        validate_move(steps, step_delay, direction)
         motor.setup_pins(step_pin=step_pin, dir_pin=dir_pin,
                          enable_pin=enable_pin, sleep_pin=sleep_pin)
         motor.move(steps=steps, step_delay=step_delay, direction=direction)
     except KeyboardInterrupt:
         print("\nProgram ended.")
     finally:
-        motor.close()
+        original_error = exc_info()[1]
+        try:
+            motor.close()
+        except Exception:
+            if original_error is None:
+                raise
 
 
 if __name__ == "__main__":

@@ -38,7 +38,7 @@ class DRV8825Tests(unittest.TestCase):
             def sleep(seconds):
                 events.append(('sleep',seconds))
                 self.assertTrue(outputs[SLEEP].level)
-                self.assertFalse(outputs[ENABLE].level)
+                self.assertEqual(outputs[ENABLE].level,seconds==driver.WAKE_SECONDS)
                 self.assertEqual(outputs[DIR].level, direction=='cw')
             with patch.object(driver,'sleep',side_effect=sleep):
                 motor.move(steps=3,step_delay=.01,direction=direction)
@@ -57,7 +57,7 @@ class DRV8825Tests(unittest.TestCase):
     def test_interrupted_high_pulse_still_disables_and_lowers_step(self):
         events = []
         motor, outputs = self.setup_motor(events)
-        with patch.object(driver,'sleep',side_effect=[None,KeyboardInterrupt]):
+        with patch.object(driver,'sleep',side_effect=[None,None,KeyboardInterrupt]):
             with self.assertRaises(KeyboardInterrupt):
                 motor.move(steps=10)
         self.assertTrue(outputs[ENABLE].level)
@@ -72,7 +72,7 @@ class DRV8825Tests(unittest.TestCase):
                 motor.move(step_delay=period)
         with patch.object(driver,'sleep') as sleep:
             motor.move(steps=1,step_delay=.000004)
-        self.assertEqual([call.args[0] for call in sleep.call_args_list], [.002,.000002,.000002])
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [.002,.000002,.000002,.000002])
         motor.close()
 
     def test_duplicate_signals_rejected_before_claim_and_partial_setup_is_closed(self):
@@ -112,3 +112,58 @@ class DRV8825Tests(unittest.TestCase):
                 self.assertEqual(events.count(('write',STEP,False)),count+1)  # Stop also ensures LOW.
                 self.assertIn(('write',DIR,direction=='cw'),events)
                 motor.close()
+
+    def test_tutorial_full_revolution_sequence_and_high_low_delays(self):
+        for direction, period in (('cw',.004),('ccw',.002)):
+            events = []
+            motor, outputs = self.setup_motor(events)
+            with patch.object(driver,'sleep') as sleep:
+                motor.move(steps=200,step_delay=period,direction=direction)
+            self.assertEqual(events.count(('write',STEP,True)),200)
+            self.assertEqual(sleep.call_args_list[0].args,(driver.WAKE_SECONDS,))
+            self.assertEqual(sleep.call_args_list[1].args,(driver.CONTROL_SETUP_SECONDS,))
+            self.assertEqual(len(sleep.call_args_list),402)
+            self.assertTrue(all(call.args==(period/2,) for call in sleep.call_args_list[2:]))
+            self.assertIn(('write',DIR,direction=='cw'),events)
+            motor.close()
+
+    def test_invalid_main_command_never_claims_outputs(self):
+        for settings in (dict(steps=1.5),dict(direction='bad'),
+                         dict(duration=None,step_delay=.000003),dict(duration=float('nan'))):
+            with self.subTest(settings=settings),patch.object(driver,'Pin') as pin:
+                with self.assertRaises(ValueError):
+                    driver.main(**settings)
+                pin.assert_not_called()
+
+    def test_original_motion_error_survives_stop_and_close_failures(self):
+        events = []
+        motor, outputs = self.setup_motor(events)
+        def fail_disable(value):
+            if value:
+                raise OSError('disable failed')
+        def pulse_error(seconds):
+            if seconds in (driver.WAKE_SECONDS,driver.CONTROL_SETUP_SECONDS):
+                return
+            outputs[ENABLE].write.side_effect = fail_disable
+            raise OSError('original pulse failure')
+        with patch.object(driver,'sleep',side_effect=pulse_error), \
+             patch.object(driver,'StepperMotor',return_value=motor), \
+             patch.object(motor,'setup_pins'):
+            with self.assertRaisesRegex(OSError,'original pulse failure'):
+                driver.main(steps=1)
+        self.assertFalse(motor.pins)
+        for number, output in outputs.items():
+            output.close.assert_called_once_with(value=number==ENABLE)
+
+    def test_default_move_and_standalone_test_are_200_full_steps(self):
+        events = []
+        motor, outputs = self.setup_motor(events)
+        with patch.object(driver,'sleep'):
+            motor.move()
+        self.assertEqual(events.count(('write',STEP,True)),200)
+        motor.close()
+        mock_motor = Mock()
+        with patch.object(driver,'StepperMotor',return_value=mock_motor):
+            driver.main()
+        mock_motor.move.assert_called_once_with(steps=200,step_delay=.015,direction='ccw')
+        mock_motor.close.assert_called_once()

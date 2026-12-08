@@ -73,7 +73,7 @@ class ConveyorTests(unittest.TestCase):
         enable = main.SETTINGS.stepper_enable.number
         sleep_pin = main.SETTINGS.stepper_sleep.number
         def observe(delay):
-            if delay == .002:  # Driver wake-up.
+            if delay in (.002,.000002):  # Wake-up and ENABLE setup.
                 return
             self.assertAlmostEqual(delay, .0075)
             if board.get_pin(step).value:
