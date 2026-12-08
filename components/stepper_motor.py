@@ -94,7 +94,7 @@ class StepperMotor:
 
 def main(step_pin=STEPPER_STEP_PIN, dir_pin=STEPPER_DIR_PIN,
          enable_pin=STEPPER_ENABLE_PIN, sleep_pin=STEPPER_SLEEP_PIN,
-         steps=600, step_delay=0.01, direction="ccw", duration=None):
+         steps=200, step_delay=0.01, direction="ccw", duration=3):
     motor = StepperMotor()
     try:
         if duration is not None:

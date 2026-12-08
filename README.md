@@ -853,3 +853,24 @@ Comp Test reads its initial pin assignments from the component modules at page l
 
 
 Comp Test entry points: valve → `components.valve.main(pin, duration)`; DC → `components.DC_motor.main(pin, freq, dc, duration)`; stepper → `components.stepper_motor.main(step_pin, dir_pin, enable_pin, sleep_pin, steps, direction, duration)`; distance → `components.HCSR04.main(trig, echo)`; RGB → `components.RGB.main(red, green, blue, button, active_high, idle_color, pressed_color)`; accelerometer → `components.LIS3DH_SPI.main(cs)`; digital I/O → `components.pins.main(pin, mode, duration)`. These entry points remain callable with no arguments from the terminal. A stepper duration sets the requested STEP pulse period; it does not hold STEP constantly HIGH.
+
+
+## Touchscreen diagnostics
+
+On the Pi, run this read-only check from the project folder:
+
+```bash
+sudo python3 tests/touchscreen_test.py --seconds 15 | tee touchscreen-diagnostic.txt
+```
+
+Press, release, and drag on the screen during the timed window. The script
+checks SPI pin modes, ADS7846 enable state, relevant boot settings/kernel logs,
+open input processes, interrupt counts, and raw touch events. It finds the
+current event number automatically and changes no GPIO, driver, or input-grab
+settings. An open desktop process is normal; its presence alone does not prove
+an exclusive input grab. Missing diagnostic commands are reported.
+
+To isolate hardware, power off the Pi and external supplies, disconnect other
+components, reseat the screen, boot, and repeat the command. Compare the reports.
+Physical contacts, supply voltage, and controller/panel damage require checks
+on the Pi; locally passing tests cannot establish these conditions.
