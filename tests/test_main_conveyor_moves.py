@@ -109,6 +109,8 @@ class DirectConveyorTests(unittest.TestCase):
                 pulses.append(board.get_pin(main.SETTINGS.stepper_dir.number).value)
                 self.assertFalse(board.get_pin(main.SETTINGS.stepper_enable.number).value)
                 self.assertTrue(board.get_pin(main.SETTINGS.stepper_sleep.number).value)
+                self.assertTrue(all(not board.get_pin(pin.number).value
+                                    for pin in backend.valve_pins(main.SETTINGS).values()))
         with patch.object(main,'Session') as session,patch.object(main,'stir'), \
              patch('components.pins._board',return_value=board), \
              patch('components.stepper_motor.sleep',side_effect=step_wait), \
