@@ -163,7 +163,7 @@ class MainTests(unittest.TestCase):
             ('setup',0), ('valve',0,8), ('close',0),
             ('setup',1), ('valve',1,.5), ('close',1),
             ('setup',2), ('stepper',entry.SETTINGS.conveyor_steps), ('close',2),
-            ('setup',3), ('servo',3,entry.SETTINGS.servo_stir_angle), ('setup',4), ('dc','run',3), ('close',4), ('close',3),
+            ('setup',3), ('servo',3,entry.SETTINGS.servo_stir_angle), ('setup',4), ('dc','run',entry.SETTINGS.stir_seconds), ('close',4), ('close',3),
             ('setup',5), ('stepper',entry.SETTINGS.conveyor_steps), ('close',5),
         ])
         self.assertIn('complete',[stage[0] for stage in stages])

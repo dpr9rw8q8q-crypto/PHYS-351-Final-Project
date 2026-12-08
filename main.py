@@ -50,9 +50,9 @@ SETTINGS = Settings(
     servo_settle_seconds=0.5,
 
     # Stirring.
-    stir_seconds=3.0,
-    dc_frequency=1000,
-    dc_duty=17,
+    stir_seconds=5.0,
+    dc_frequency=10000,
+    dc_duty=20,
 
     # Conveyor distance: 1 unit = 1 full motor step = 1 STEP pulse (M0/M1/M2 LOW).
     # Integer counts only; seconds / full steps sets speed, not travel distance.
