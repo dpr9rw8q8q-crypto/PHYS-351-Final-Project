@@ -20,7 +20,7 @@ from math import isfinite
 STEPPER_ENABLE_PIN = expander(8)  # DRV8825 nENBL: HIGH disables the motor.
 STEPPER_SLEEP_PIN = expander(9)  # nSLEEP: LOW sleeps. Wire nRESET to 3.3 V.
 STEPPER_STEP_PIN = expander(10)
-STEPPER_DIR_PIN = expander(11)
+STEPPER_DIR_PIN = expander(0)
 
 # Standalone test settings: edit these, then run this file.
 DEFAULT_STEPS = 200  # One revolution for a 1.8-degree motor in full-step mode.
