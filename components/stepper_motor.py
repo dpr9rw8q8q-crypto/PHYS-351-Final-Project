@@ -147,6 +147,8 @@ def main(step_pin=STEPPER_STEP_PIN, dir_pin=STEPPER_DIR_PIN,
             motor.setup_pins(step_pin=step_pin, dir_pin=dir_pin,
                              enable_pin=enable_pin, sleep_pin=sleep_pin)
             motor.move(steps=steps, step_delay=period, direction=direction)
+            sleep(2)
+            motor.move(steps=steps, step_delay=period, direction="ccw")
     except KeyboardInterrupt:
         print("\nStepper test stopped.")
 
