@@ -12,7 +12,7 @@ from .pins import pi_gpio, require_pi
 SERVO_PIN = 13  # BCM13, physical header pin 33. Native GPIO PWM only.
 FREQUENCY = 50
 REST_ANGLE = 0.0
-ANGLE = 45.0
+ANGLE = -83.0 # for stirring
 DURATION = 3.0
 SETTLE_SECONDS = 0.5
 

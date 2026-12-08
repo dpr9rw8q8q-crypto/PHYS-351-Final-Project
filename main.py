@@ -43,7 +43,7 @@ SETTINGS = Settings(
     # MG996R stirrer lift: hold this angle throughout DC stirring, then return.
     servo_pin=13,  # Physical pin 33; separate from expander channel 13.
     servo_rest_angle=0.0,
-    servo_stir_angle=45.0,
+    servo_stir_angle=-83.0,
     servo_settle_seconds=0.5,
 
     # Stirring.
