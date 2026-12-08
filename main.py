@@ -56,8 +56,8 @@ SETTINGS = Settings(
 
     # Conveyor distance: 1 unit = 1 full motor step = 1 STEP pulse (M0/M1/M2 LOW).
     # Integer counts only; seconds / full steps sets speed, not travel distance.
-    conveyor_steps=200,  # 200 full steps = 1 revolution for a 1.8-degree motor.
-    conveyor_seconds=3.0,
+    conveyor_steps=270,  # 200 full steps = 1 revolution for a 1.8-degree motor.
+    conveyor_seconds=7.0,
     conveyor_direction="cw",  # Single-move tester; main uses right/left explicitly.
 
     # Customer detection and screen timing.
