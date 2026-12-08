@@ -23,7 +23,7 @@ STEPPER_STEP_PIN = expander(10)
 STEPPER_DIR_PIN = expander(0)
 
 # Standalone test settings: edit these, then run this file.
-DEFAULT_STEPS = 230  # One revolution for a 1.8-degree motor in full-step mode.
+DEFAULT_STEPS = 270  # One revolution for a 1.8-degree motor in full-step mode.
 DEFAULT_DURATION = 7
 DEFAULT_DIRECTION = "cw"
 MIN_PULSE_SECONDS = 0.000002     # Both STEP levels must last at least 1.9 us.
