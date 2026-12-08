@@ -7,7 +7,7 @@ import main_backend as backend
 
 
 class DirectConveyorTests(unittest.TestCase):
-    def test_main_moves_configured_direction_then_opposite_around_stirring(self):
+    def test_main_uses_explicit_cw_then_ccw_independent_of_tester_direction(self):
         for direction in ('cw','ccw'):
             settings = replace(main.SETTINGS,conveyor_steps=123,conveyor_seconds=4.92,
                                conveyor_direction=direction)
@@ -27,11 +27,10 @@ class DirectConveyorTests(unittest.TestCase):
                 prepare.return_value.__enter__.return_value = drink
                 with self.assertRaises(KeyboardInterrupt):
                     main.main()
-            reverse = 'ccw' if direction=='cw' else 'cw'
             self.assertEqual(events,[
-                ('move',dict(steps=123,step_delay=.04,direction=direction)),('close',),
+                ('move',dict(steps=123,step_delay=.04,direction='cw')),('close',),
                 ('stir',),
-                ('move',dict(steps=123,step_delay=.04,direction=reverse)),('close',)])
+                ('move',dict(steps=123,step_delay=.04,direction='ccw')),('close',)])
             self.assertEqual(motor.setup_pins.call_count,2)
             for call in motor.setup_pins.call_args_list:
                 self.assertEqual(call.kwargs,dict(step_pin=settings.stepper_step,dir_pin=settings.stepper_dir,

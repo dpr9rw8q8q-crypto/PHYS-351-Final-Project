@@ -58,7 +58,7 @@ SETTINGS = Settings(
     # Integer counts only; seconds / full steps sets speed, not travel distance.
     conveyor_steps=270,  # 200 full steps = 1 revolution for a 1.8-degree motor.
     conveyor_seconds=7.0,
-    conveyor_direction="ccw",  # Outward direction; return uses the opposite.
+    conveyor_direction="cw",  # Tester default; main uses explicit directions below.
 
     # Customer detection and screen timing.
     customer_distance=0.5,
@@ -80,8 +80,6 @@ SETTINGS = Settings(
 
 def main():
     with Session(SETTINGS) as machine:
-        step_delay = SETTINGS.conveyor_seconds / SETTINGS.conveyor_steps
-        return_direction = "cw" if SETTINGS.conveyor_direction == "ccw" else "ccw"
         machine.setup_rgb(SETTINGS)
         machine.start_website(SETTINGS)
 
@@ -104,12 +102,14 @@ def main():
                 drink.dispense_syrup2(recipe["syrup2"])
                 # Direct call to components.stepper_motor.StepperMotor.move().
                 with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
-                    motor.move(steps=SETTINGS.conveyor_steps, step_delay=step_delay,
-                               direction=SETTINGS.conveyor_direction)
+                    motor.move(steps=SETTINGS.conveyor_steps,
+                               step_delay=SETTINGS.conveyor_seconds / SETTINGS.conveyor_steps,
+                               direction="cw")
                 drink.stir(SETTINGS.stir_seconds, angle=SETTINGS.servo_stir_angle)
                 with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
-                    motor.move(steps=SETTINGS.conveyor_steps, step_delay=step_delay,
-                               direction=return_direction)
+                    motor.move(steps=SETTINGS.conveyor_steps,
+                               step_delay=SETTINGS.conveyor_seconds / SETTINGS.conveyor_steps,
+                               direction="ccw")
             # Each step has already closed the hardware it used.
             machine.show_complete(SETTINGS)
 

@@ -160,14 +160,13 @@ with prepare_drink(SETTINGS, recipe, rgb=machine.rgb) as drink:
     drink.dispense_water(recipe["water"])
     drink.dispense_syrup1(recipe["syrup1"])
     drink.dispense_syrup2(recipe["syrup2"])
-    step_delay = SETTINGS.conveyor_seconds / SETTINGS.conveyor_steps
     with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
-        motor.move(steps=SETTINGS.conveyor_steps, step_delay=step_delay,
-                   direction=SETTINGS.conveyor_direction)
+        motor.move(steps=SETTINGS.conveyor_steps, step_delay=SETTINGS.conveyor_seconds / SETTINGS.conveyor_steps,
+                   direction="cw")
     drink.stir(SETTINGS.stir_seconds, angle=SETTINGS.servo_stir_angle)
     with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
-        motor.move(steps=SETTINGS.conveyor_steps, step_delay=step_delay,
-                   direction="cw" if SETTINGS.conveyor_direction == "ccw" else "ccw")
+        motor.move(steps=SETTINGS.conveyor_steps, step_delay=SETTINGS.conveyor_seconds / SETTINGS.conveyor_steps,
+                   direction="ccw")
 ```
 
 The sequence is: set up RGB → start website → detect customer → wait for Begin
@@ -306,8 +305,10 @@ unpowered require a home sensor for guaranteed positioning.
 **Comp Test → Stepper / conveyor** already offers CW/CCW, step count, and timing.
 The terminal round-trip test is `python3 tests/conveyor_test.py`. Edit `STEPS`,
 `SECONDS`, `DIRECTION`, and `RETURN_STEPS` there; set `RETURN_STEPS = 0` for a
-one-way test. `conveyor_direction` in `SETTINGS` selects the outward direction
-in main and the testers; main returns in the opposite direction. Main calls the
+one-way test. `conveyor_direction` in `SETTINGS` selects the tester direction.
+Main explicitly shows `direction="cw"` outward and `direction="ccw"` on return,
+matching the standalone test’s current first direction. Change those literals
+in the main sequence to change its directions. Main calls the
 real `motor.move(steps, step_delay, direction)` method directly. The existing
 `drink.move_cup_right/left` shortcuts remain available for custom sequences. Setup and cleanup
 remain automatic for all actions, including Stop/Ctrl+C and failures.
@@ -375,21 +376,19 @@ an instruction to reuse its old GPIO17 wiring; this project uses your GPIO13.
 
 ## Conveyor movement and timing
 
-The conveyor uses a **DRV8825 STEP/DIR driver**. Main moves in the configured
-direction after dispensing, stirs, then returns by the same count. The helper
+The conveyor uses a **DRV8825 STEP/DIR driver**. Main moves CW after dispensing,
+stirs, then returns CCW by the same count. The helper
 only prepares hardware and feedback; the yielded object is the component
 `StepperMotor`, and main directly calls its own `move()` method:
 
 ```python
-step_delay = SETTINGS.conveyor_seconds / SETTINGS.conveyor_steps
-return_direction = "cw" if SETTINGS.conveyor_direction == "ccw" else "ccw"
 with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
-    motor.move(steps=SETTINGS.conveyor_steps, step_delay=step_delay,
-               direction=SETTINGS.conveyor_direction)
+    motor.move(steps=SETTINGS.conveyor_steps, step_delay=SETTINGS.conveyor_seconds / SETTINGS.conveyor_steps,
+               direction="cw")
 drink.stir(SETTINGS.stir_seconds, angle=SETTINGS.servo_stir_angle)
 with prepare_conveyor(SETTINGS, rgb=machine.rgb) as motor:
-    motor.move(steps=SETTINGS.conveyor_steps, step_delay=step_delay,
-               direction=return_direction)
+    motor.move(steps=SETTINGS.conveyor_steps, step_delay=SETTINGS.conveyor_seconds / SETTINGS.conveyor_steps,
+               direction="ccw")
 ```
 
 The full-step sequence was checked against the linked
@@ -399,7 +398,7 @@ than copying the tutorial's Arduino 5 V wiring. The tutorial's per-level delay
 is half of this driver's `step_delay`: `step_delay=.004` means 2 ms HIGH plus
 2 ms LOW. An explicit `duration` overrides that period with `duration / steps`.
 Current main calibration is 270 full steps with a 7-second delay budget per leg,
-CCW outward and CW return. Standalone defaults are 270 full steps, 7 seconds,
+CW outward and CCW return. Standalone defaults are 270 full steps, 7 seconds,
 CW first; its selected direction is now honored before reversing for the return.
 Edit `DEFAULT_STEPS`, `DEFAULT_DURATION`, and `DEFAULT_DIRECTION` near the top of
 `components/stepper_motor.py`, then run `python3 components/stepper_motor.py`.

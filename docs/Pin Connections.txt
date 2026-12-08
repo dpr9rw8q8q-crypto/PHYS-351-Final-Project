@@ -62,8 +62,8 @@ Right sends DIR HIGH (CW); left sends DIR LOW (CCW); physical direction depends
 on motor wiring. Equal reverse counts give a nominal return, not automatic homing.
 Stop disables ENABLE (HIGH), sets STEP LOW and SLEEP LOW, and releases pins.
 Expander I2C transfers and wake-up add overhead to timing.
-Main directly calls motor.move(): dispense -> configured direction -> servo/DC stir
--> opposite direction -> complete. Current main setting is CCW outward, CW return.
+Main directly calls motor.move(): dispense -> explicit CW -> servo/DC stir
+-> explicit CCW -> complete. Direction literals are visible in main.py.
 Edit stepper_step/dir/enable/sleep and conveyor_steps/seconds in main.py.
 Tune with Comp Test -> Stepper / conveyor or python3 tests/conveyor_test.py.
 Reference: https://www.pololu.com/product/2133/
