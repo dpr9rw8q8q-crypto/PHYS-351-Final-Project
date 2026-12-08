@@ -40,7 +40,7 @@ SETTINGS = Settings(
     stepper_dir=expander(0),
 
     # Valve opening times in seconds; calibrate in Comp Test.
-    water_seconds={"small": 4.0, "medium": 6.0, "large": 8.0},
+    water_seconds={"small": 4.0, "medium": 6.0, "large": 15.0},
     syrup_seconds={"syrup1": 1.0, "syrup2": 1.0},  # At 100% sweetness, independent of cup size.
 
     # MG996R stirrer lift: hold this angle throughout DC stirring, then return.
