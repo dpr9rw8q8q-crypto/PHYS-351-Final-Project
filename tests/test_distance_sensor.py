@@ -50,6 +50,33 @@ class DistanceTests(unittest.TestCase):
                 sensor._on_echo(chip, sensor.echo, 0, tick+round(duration*1_000_000_000))
         backend.gpio_write = write
 
+    def test_echo_has_pull_down_but_is_never_driven_and_stuck_high_is_not_hidden(self):
+        class LegacyLGPIO(DemoLGPIO):
+            SET_PULL_DOWN = None
+            SET_BIAS_PULL_DOWN = 64
+        for backend_type in (DemoLGPIO,LegacyLGPIO):
+            backend = backend_type(DemoGPIO())
+            sensor = module.HCSR04()
+            with self.subTest(backend=backend_type.__name__), \
+                 patch.object(module,'import_module',return_value=backend), \
+                 patch.object(module,'open_header_chip',return_value=0), \
+                 patch.object(module.time,'sleep'), \
+                 patch.object(backend,'gpio_claim_alert',wraps=backend.gpio_claim_alert) as alert, \
+                 patch.object(backend,'gpio_claim_output',wraps=backend.gpio_claim_output) as output, \
+                 patch.object(backend,'gpio_write',wraps=backend.gpio_write) as write:
+                try:
+                    sensor.setup_pins(trig=5,echo=6)
+                    output.assert_called_once_with(0,5,0)
+                    alert.assert_called_once_with(0,6,backend.BOTH_EDGES,lFlags=64)
+                    write.assert_not_called()
+                    backend.gpio.levels[6] = 1  # A real sensor can override the weak pull-down.
+                    self.assertIsNone(sensor.read_distance())
+                    self.assertIn('already HIGH',sensor.last_error)
+                    write.assert_not_called()  # Do not try to force a stuck echo LOW.
+                finally:
+                    sensor.close()
+                self.assertTrue(all(call.args[1]==5 for call in write.call_args_list))
+
     def test_actual_pulse_distance_survives_late_python_callbacks(self):
         for meters in (.02, .05, .2, .5, .8, 2):
             with self.subTest(meters=meters):

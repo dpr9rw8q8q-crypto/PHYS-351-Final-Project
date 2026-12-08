@@ -82,7 +82,13 @@ class HCSR04:
             self.trig, self.echo = trig, echo
             self.lgpio.gpio_claim_output(self.chip, trig, 0)
             self.trigger_claimed = True
-            self.lgpio.gpio_claim_alert(self.chip, echo, self.lgpio.BOTH_EDGES)
+            # ECHO is driven by the sensor: never claim or write it as an output.
+            # Bias the input LOW when undriven; this cannot override a stuck HIGH.
+            pull_down = getattr(self.lgpio, "SET_PULL_DOWN", None)
+            if pull_down is None:  # Older lgpio uses the SET_BIAS_* names.
+                pull_down = self.lgpio.SET_BIAS_PULL_DOWN
+            self.lgpio.gpio_claim_alert(self.chip, echo, self.lgpio.BOTH_EDGES,
+                                        lFlags=pull_down)
             self.echo_claimed = True
             # Debouncing would distort or discard short ultrasonic pulses.
             self.lgpio.gpio_set_debounce_micros(self.chip, echo, 0)

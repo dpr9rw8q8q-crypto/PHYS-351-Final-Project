@@ -84,6 +84,7 @@ class DemoExpander:
 class DemoLGPIO:
     """Sensor GPIO endpoint; demo.py supplies the simulated distances."""
     BOTH_EDGES = 3
+    SET_PULL_DOWN = 64
 
     def __init__(self, gpio):
         self.gpio = gpio
@@ -96,7 +97,7 @@ class DemoLGPIO:
         self.claimed.add(pin)
         self.gpio.setup(pin, self.gpio.OUT, initial=level)
 
-    def gpio_claim_alert(self, chip, pin, edges):
+    def gpio_claim_alert(self, chip, pin, edges, lFlags=0):
         self.claimed.add(pin)
         self.gpio.setup(pin, self.gpio.IN)
 
